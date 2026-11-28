@@ -554,7 +554,7 @@ class Model {
     }
     ev_gemini(m) {
         this.gemini = m.set === true;
-        if (this.notes && this.notes.summary && !this.notes.summary.loading) this.notes.summary = null;   // asked again with the new key
+        if (this.notes) this.notes.summary = null;   // asked again with the new key (an ask under way was the old key's)
     }
     /** the Remove key button: the service forgets the Gemini key */
     removeGeminiKey() { return this.can('summary') && this.send({ cmd: 'gemini_key', key: null }); }

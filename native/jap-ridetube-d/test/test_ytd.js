@@ -2620,6 +2620,8 @@ async function main() {
         dq.clockSaid = '2026-10-13';   // the app's hello was told
         await dq.opts.ytRequest('POST', 'https://www.youtube.com/o/oauth2/token', {}, { refresh_token: 'R' }, 2000);
         assert.ok(!fs.existsSync(fl), 'sign-in requests never skip the dates');
+        await dq.opts.ytRequest('POST', 'https://generativelanguage.googleapis.com/v1beta/models/m:generateContent', { 'x-goog-api-key': GKEY }, {}, 2000);
+        assert.ok(!fs.existsSync(fl), 'the Gemini key never crosses date-unchecked TLS either');
         assert.deepStrictEqual(await dq.opts.ytRequest(rq.method, rq.url, rq.headers, rq.body, rq.timeoutMs), { status: 200, body: 'hello' });
         const l = JSON.parse(fs.readFileSync(fl, 'utf8'));
         assert.deepStrictEqual(l.argv.slice(4), ['request', '--no-cert-time', '--cache-dir', path.join(cache, 'ytdlp'), '--lease', path.join(tmp, 'lease-clock.json')]);
@@ -2931,6 +2933,34 @@ async function main() {
             c.send({ cmd: 'summary', id: id });
             assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'summary'), { ev: 'summary', id: id, error: why }, st + ' ' + body);
         }
+        const g0 = yt.calls.filter((x) => /generativelanguage/.test(x.url)).length;
+        c.clear(); c.send({ cmd: 'summary', id: id });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'summary'), { ev: 'summary', id: id, error: 'failed' }, 'a failure is kept a while');
+        assert.strictEqual(yt.calls.filter((x) => /generativelanguage/.test(x.url)).length, g0, 'no new paid ask for it');
+        assert.ok(d.known().secrets.indexOf(GKEY) >= 0, 'the key is one of the report\'s secrets');
+        assert.strictEqual(ytdjs.redactLog('x AIzaSyOTHERotherOTHERotherOTHERother123 y', { secrets: [] }, 's'), 'x [secret] y', 'any Gemini key-shaped text is redacted');
+        // the key changed while Gemini was asked: that answer is dropped, the new key's ask is not held back
+        let slow = null;
+        yt.gemini = () => new Promise((res) => { slow = res; });
+        d.summaryKept = {}; c.clear();
+        c.send({ cmd: 'summary', id: id });
+        await waitUntil(() => slow);
+        const K2 = 'AIza' + 'B'.repeat(35);
+        assert.strictEqual(d.setGeminiKey(K2), true);
+        await c.waitFor((x) => x.ev === 'gemini' && x.set === true);
+        yt.gemini = () => ({ status: 200, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: 'New key.' }] } }] }) });
+        c.send({ cmd: 'summary', id: id });
+        await c.waitFor((x) => x.ev === 'summary' && x.text === 'New key.');
+        c.clear();
+        slow({ status: 200, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Old key.' }] } }] }) });
+        await sleep(100);
+        assert.ok(!c.evs.some((x) => x.ev === 'summary'), 'the old key\'s answer is not told');
+        c.clear();
+        assert.strictEqual(d.setGeminiKey(K2), true);
+        await sleep(100);
+        assert.ok(!c.evs.some((x) => x.ev === 'gemini'), 'the same key again: nothing to do');
+        assert.strictEqual(d.setGeminiKey(GKEY), true);
+        await c.waitFor((x) => x.ev === 'gemini' && x.set === true);
         yt.gemini = () => Promise.reject(new Error('connect ETIMEDOUT ' + GKEY));
         d.summaryKept = {}; c.clear();
         c.send({ cmd: 'summary', id: id });
@@ -4380,7 +4410,7 @@ async function main() {
             assert.deepStrictEqual(app.evs.filter((x) => x.ev === 'remote_do'), [], 'nothing reached the app');
         });
 
-        await t('WP9 a Gemini key pasted on the phone: saved by root (0600), the app told, never searched; another shape stays a search', async () => {
+        await t('WP9 a Gemini key pasted on the phone: saved by root (0600), the app told; a key with words around it refused, never searched; other text stays a search', async () => {
             app.clear();
             try { fs.unlinkSync(path.join(dr.opts.stateDir, 'gemini.json')); } catch (e) { /* none */ }
             dr.gkey = undefined;
@@ -4389,7 +4419,11 @@ async function main() {
             assert.deepStrictEqual(await app.waitFor((x) => x.ev === 'gemini'), { ev: 'gemini', set: true });
             assert.strictEqual(dr.geminiKey(), GKEY);
             assert.strictEqual(fs.statSync(path.join(dr.opts.stateDir, 'gemini.json')).mode & 0o777, 0o600);
-            const b = await req('POST', '/api/send', { token: token, body: { text: GKEY + 'x' } });
+            for (const t2 of [GKEY + 'x', 'Gemini key: ' + GKEY, '"' + GKEY + '"', GKEY + '.']) {
+                const b = await req('POST', '/api/send', { token: token, body: { text: t2 } });
+                assert.deepStrictEqual([b.status, b.json], [400, { error: 'That looks like a Gemini key: paste the key alone' }], t2);
+            }
+            const b = await req('POST', '/api/send', { token: token, body: { text: 'AIza cats' } });
             assert.deepStrictEqual([b.status, b.json.did], [200, 'search'], 'not a key: a search as before');
             assert.ok(!app.evs.some((x) => x.ev === 'remote_do' && String(x.q).indexOf('AIza') >= 0 && x.q === GKEY), 'the key never searched');
             app.clear();

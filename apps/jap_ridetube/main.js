@@ -464,7 +464,7 @@ mgu.run({
         let picArea = null, taps = null, tapFx = null, tapHeld = false, downAt = null;
         const TAP_MS = 400;
         const live = () => model.state === 'playing' || model.state === 'paused';
-        const third = (a, x) => (x < a.SW * 0.35 ? -1 : x > a.SW * 0.65 ? 1 : 0);
+        const third = (a, x) => (x >= a.SW ? 0 : x < a.SW * 0.35 ? -1 : x > a.SW * 0.65 ? 1 : 0);   // (right of SW: the side pane)
         const onCtl = (ctls, x, y) => ctls.some((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
         function tapDown(sx, sy) {
             const a = picArea, now = Date.now();
@@ -715,11 +715,14 @@ mgu.run({
         // the side pane (caps comments, summary): Gemini's summary or the top comments right of the video, its own
         // button in the player's top bar; shown only where the picture is (never in podcast mode). paneTop: the first
         // line shown; paneBody: its text's place in the last frame (overlay px), paneDrag: a finger scrolling it
-        let paneOn = false, paneTab = null, paneTop = 0, paneBody = null, paneDrag = null;
+        // sumAt: {id, t}: when the summary of id may be asked (a paid ask per video: never for a video skipped past)
+        let paneOn = false, paneTab = null, paneTop = 0, paneBody = null, paneDrag = null, sumAt = null;
+        const SUM_DWELL_MS = 10000;
         const canPane = () => model.can('comments') || model.can('summary');
         const paneShown = () => paneOn && mode === 'player' && !!model.id && canPane() && !noVideo();
         function togglePane() {
             paneOn = !paneOn; paneTop = 0;
+            if (paneOn) sumAt = { id: model.id, t: 0 };   // (opened: asked now)
             if (paneOn && !paneTab) paneTab = model.gemini && model.can('summary') ? 'summary' : 'comments';
         }
         let ovUntil = 0, qrUntil = 0, qrAt = 0;   // qrUntil: the On phone QR card shows until then; qrAt: the time it links to
@@ -748,7 +751,7 @@ mgu.run({
             wake();
         };
         // it stays while there is no moving picture to look at
-        const pinned = () => model.state !== 'playing' || !videoShown || noVideo() || !!askSeg() || !!scrub || !!model.resumedNow(Date.now()) || paneShown();
+        const pinned = () => model.state !== 'playing' || !videoShown || noVideo() || !!askSeg() || !!scrub || !!model.resumedNow(Date.now()) || !!paneBody;   // (paneBody: the pane drawn in the last frame)
         const overlay = () => pinned() || Date.now() < ovUntil || Date.now() < qrUntil;
         // a tap beside the controls (no target): hides them
         if (ctx.onTap) ctx.onTap(() => { if (mode === 'player' && !pinned() && overlay()) { ovUntil = 0; dirty = true; } });
@@ -1717,11 +1720,13 @@ mgu.run({
         // the side pane at x0, w wide: its tabs (Summary, Comments: the caps the service has), a close button, then the
         // text from paneTop; the knob turned on it or a finger moving it scrolls it, a tap on an error asks again
         const PANE_W = 500, PANE_LINE = 34;   // (of the 1600 the overlay has: the controls close up beside it)
-        let paneMemo = { k: null, lines: [] };
+        let paneMemo = { k: null, lines: [] }, keyArmed = null;   // keyArmed: Remove key pressed once (its timer)
         function drawPane(cv, x0, w, SH, tg, run, s) {
             const tabs = [['summary', 'Summary'], ['comments', 'Comments']].filter((t) => model.can(t[0]));
             if (!tabs.some((t) => t[0] === paneTab)) paneTab = tabs[0][0];
-            const id = model.id, wantSum = paneTab === 'summary' && model.gemini;
+            const id = model.id;
+            if (!sumAt || sumAt.id !== id) sumAt = { id, t: Date.now() + SUM_DWELL_MS };
+            const wantSum = paneTab === 'summary' && model.gemini && Date.now() >= sumAt.t;
             if (paneTab === 'comments' || wantSum) model.loadNotes(id, paneTab);
             cv.fillRect(x0, 0, w, SH, '#0f0f0ff4');
             let tx = x0 + 24;
@@ -1729,7 +1734,7 @@ mgu.run({
                 const t = translate(label), tw = cv.textWidth(t, 24, LITB) + 48, on = paneTab === k, f = focusKey === 'ov:tab:' + k;
                 cv.roundRect(tx, 24, tw, 52, 26, f ? '#3ea6ff' : on ? '#f1f1f1' : C.ph);
                 cv.text(t, tx + tw / 2, 59, 24, on && !f ? '#0f0f0f' : '#ffffff', { literal: true, font: 'bold', align: 'center' });
-                tg(tx, 18, tw, 64, run(() => { if (paneTab !== k) { paneTab = k; paneTop = 0; } }), 'ov:tab:' + k, 26);
+                tg(tx, 18, tw, 64, run(() => { if (paneTab !== k) { paneTab = k; paneTop = 0; } if (k === 'summary') sumAt = { id, t: 0 }; }), 'ov:tab:' + k, 26);
                 tx += tw + 12;
             });
             const kx = x0 + w - 50, kf = focusKey === 'ov:pclose';
@@ -1739,10 +1744,15 @@ mgu.run({
             // Remove key, under the summary (a key is the user's own: the car forgets it)
             const keyBtn = paneTab === 'summary' && model.gemini, y0 = 100, y1 = SH - (keyBtn ? 90 : 16);
             if (keyBtn) {
-                const t = translate('Remove key'), bw = cv.textWidth(t, 22, LITB) + 44, bx = x0 + 24, f = focusKey === 'ov:pkey';
+                const armed = !!keyArmed;
+                const t = translate(armed ? 'Press again to remove' : 'Remove key'), bw = cv.textWidth(t, 22, LITB) + 44, bx = x0 + 24, f = focusKey === 'ov:pkey';
                 cv.roundRect(bx, SH - 74, bw, 48, 24, f ? '#3ea6ff' : C.ph);
                 cv.text(t, bx + bw / 2, SH - 42, 22, '#ffffff', { literal: true, font: 'bold', align: 'center' });
-                tg(bx, SH - 80, bw, 60, run(() => model.removeGeminiKey()), 'ov:pkey', 24);
+                tg(bx, SH - 80, bw, 60, run(() => {
+                    clearTimeout(keyArmed);
+                    if (armed) { keyArmed = null; model.removeGeminiKey(); return; }
+                    const a = keyArmed = setTimeout(() => { if (keyArmed === a) { keyArmed = null; dirty = true; } }, 5000);
+                }), 'ov:pkey', 24);
             }
             const lines = paneLines(cv, w - 60);
             let room = y1 - y0, last = lines.length;   // the last first line that still fills the pane

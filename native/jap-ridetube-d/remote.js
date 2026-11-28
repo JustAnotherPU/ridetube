@@ -20,7 +20,7 @@
  * remote.sock (the child is its only client): JSON lines, at most 4 KiB each.
  *   child -> root: {"rid":n,"cmd":"search","q"} | {"rid":n,"cmd":"play","id"} | {"rid":n,"cmd":"status"} | {"rid":n,"cmd":"gemini_key","key"}
  *   root -> child: {"rid":n,"ok":true} | {"rid":n,"error"} | {"rid":n,"status":{state,id,title,elapsed,total}}
- *   Those three only: root checks the id (ID_RE) and the query again, and nothing else reaches it (never ctl.sock's
+ *   Those four only: root checks the id (ID_RE) and the query again, and nothing else reaches it (never ctl.sock's
  *   commands: auth, sign_out, feed, positions, send_logs...).
  *
  * The child: `node remote.js serve` as the web uid (no groups, env {}, cwd /), exits when its stdin closes.
@@ -497,6 +497,8 @@ function serve() {
                     ask({ cmd: 'gemini_key', key: t.trim() }).then((m) => (m.ok ? json(res, 200, { ok: true, did: 'gemini_key' }) : json(res, 422, { error: String(m.error || 'Not allowed') })), fail);
                     return;
                 }
+                // a key with words, quotes or a dot around it: refused, so it never goes out as a search
+                if (/AIza[0-9A-Za-z_-]{30,}/.test(t)) { json(res, 400, { error: 'That looks like a Gemini key: paste the key alone' }); return; }
                 const id = parseLink(t), q = id === undefined ? cleanQuery(t) : null;
                 if (id === null) { json(res, 400, { error: 'That link is not a YouTube video' }); return; }
                 if (id === undefined && !q) { json(res, 400, { error: 'Type a search (at most 200 characters)' }); return; }   // (Q_MAX)

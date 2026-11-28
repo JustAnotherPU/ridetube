@@ -30,7 +30,8 @@
   "Too fast: wait a moment": "Trop rapide : patientez un instant",
   "Gemini key saved on the car": "Clé Gemini enregistrée dans la voiture",
   "The car could not save the key": "La voiture n'a pas pu enregistrer la clé",
-  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "Une clé API Gemini collée ici active les résumés de vidéos (gratuite sur aistudio.google.com/apikey)."
+  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "Une clé API Gemini collée ici active les résumés de vidéos (gratuite sur aistudio.google.com/apikey).",
+  "That looks like a Gemini key: paste the key alone": "Cela ressemble à une clé Gemini : collez la clé seule"
  },
  "nl": {
   "RideTube remote": "RideTube-afstandsbediening",
@@ -63,7 +64,8 @@
   "Too fast: wait a moment": "Te snel: wacht even",
   "Gemini key saved on the car": "Gemini-sleutel opgeslagen in de auto",
   "The car could not save the key": "De auto kon de sleutel niet opslaan",
-  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "Een Gemini API-sleutel die je hier plakt, zet videosamenvattingen aan (gratis op aistudio.google.com/apikey)."
+  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "Een Gemini API-sleutel die je hier plakt, zet videosamenvattingen aan (gratis op aistudio.google.com/apikey).",
+  "That looks like a Gemini key: paste the key alone": "Dat lijkt op een Gemini-sleutel: plak alleen de sleutel"
  },
  "de": {
   "RideTube remote": "RideTube-Fernbedienung",
@@ -96,7 +98,8 @@
   "Too fast: wait a moment": "Zu schnell: kurz warten",
   "Gemini key saved on the car": "Gemini-Schlüssel im Auto gespeichert",
   "The car could not save the key": "Das Auto konnte den Schlüssel nicht speichern",
-  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "Ein hier eingefügter Gemini-API-Schlüssel schaltet Videozusammenfassungen ein (kostenlos auf aistudio.google.com/apikey)."
+  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "Ein hier eingefügter Gemini-API-Schlüssel schaltet Videozusammenfassungen ein (kostenlos auf aistudio.google.com/apikey).",
+  "That looks like a Gemini key: paste the key alone": "Das sieht wie ein Gemini-Schlüssel aus: nur den Schlüssel einfügen"
  },
  "es": {
   "RideTube remote": "Mando de RideTube",
@@ -129,7 +132,8 @@
   "Too fast: wait a moment": "Demasiado rápido: espera un momento",
   "Gemini key saved on the car": "Clave de Gemini guardada en el coche",
   "The car could not save the key": "El coche no pudo guardar la clave",
-  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "Una clave de API de Gemini pegada aquí activa los resúmenes de vídeos (gratis en aistudio.google.com/apikey)."
+  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "Una clave de API de Gemini pegada aquí activa los resúmenes de vídeos (gratis en aistudio.google.com/apikey).",
+  "That looks like a Gemini key: paste the key alone": "Parece una clave de Gemini: pega solo la clave"
  },
  "it": {
   "RideTube remote": "Telecomando RideTube",
@@ -162,7 +166,8 @@
   "Too fast: wait a moment": "Troppo veloce: attendi un attimo",
   "Gemini key saved on the car": "Chiave Gemini salvata nell'auto",
   "The car could not save the key": "L'auto non è riuscita a salvare la chiave",
-  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "Una chiave API di Gemini incollata qui attiva i riassunti dei video (gratis su aistudio.google.com/apikey)."
+  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "Una chiave API di Gemini incollata qui attiva i riassunti dei video (gratis su aistudio.google.com/apikey).",
+  "That looks like a Gemini key: paste the key alone": "Sembra una chiave Gemini: incolla solo la chiave"
  },
  "pt": {
   "RideTube remote": "Comando do RideTube",
@@ -195,7 +200,8 @@
   "Too fast: wait a moment": "Demasiado rápido: aguarde um momento",
   "Gemini key saved on the car": "Chave do Gemini guardada no carro",
   "The car could not save the key": "O carro não conseguiu guardar a chave",
-  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "Uma chave de API do Gemini colada aqui ativa os resumos de vídeos (grátis em aistudio.google.com/apikey)."
+  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "Uma chave de API do Gemini colada aqui ativa os resumos de vídeos (grátis em aistudio.google.com/apikey).",
+  "That looks like a Gemini key: paste the key alone": "Parece uma chave do Gemini: cole apenas a chave"
  },
  "ru": {
   "RideTube remote": "Пульт RideTube",
@@ -228,7 +234,8 @@
   "Too fast: wait a moment": "Слишком быстро: подождите немного",
   "Gemini key saved on the car": "Ключ Gemini сохранён в машине",
   "The car could not save the key": "Машина не смогла сохранить ключ",
-  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "Вставленный сюда ключ API Gemini включает краткие пересказы видео (бесплатно на aistudio.google.com/apikey)."
+  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "Вставленный сюда ключ API Gemini включает краткие пересказы видео (бесплатно на aistudio.google.com/apikey).",
+  "That looks like a Gemini key: paste the key alone": "Похоже на ключ Gemini: вставьте только ключ"
  },
  "zh-CN": {
   "RideTube remote": "RideTube 遥控",
@@ -261,7 +268,8 @@
   "Too fast: wait a moment": "太快了：请稍等",
   "Gemini key saved on the car": "Gemini 密钥已保存到汽车",
   "The car could not save the key": "汽车无法保存密钥",
-  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "在此粘贴 Gemini API 密钥即可开启视频摘要（可在 aistudio.google.com/apikey 免费获取）。"
+  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "在此粘贴 Gemini API 密钥即可开启视频摘要（可在 aistudio.google.com/apikey 免费获取）。",
+  "That looks like a Gemini key: paste the key alone": "这看起来像 Gemini 密钥：请只粘贴密钥"
  },
  "ko": {
   "RideTube remote": "RideTube 리모컨",
@@ -294,6 +302,7 @@
   "Too fast: wait a moment": "너무 빠릅니다: 잠시 기다리세요",
   "Gemini key saved on the car": "Gemini 키가 차에 저장되었습니다",
   "The car could not save the key": "차가 키를 저장하지 못했습니다",
-  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "여기에 Gemini API 키를 붙여 넣으면 동영상 요약이 켜집니다(aistudio.google.com/apikey에서 무료)."
+  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "여기에 Gemini API 키를 붙여 넣으면 동영상 요약이 켜집니다(aistudio.google.com/apikey에서 무료).",
+  "That looks like a Gemini key: paste the key alone": "Gemini 키로 보입니다: 키만 붙여 넣으세요"
  }
 }

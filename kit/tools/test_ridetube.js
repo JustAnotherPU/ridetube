@@ -1028,8 +1028,11 @@ async function appFrames() {
         d.send({ ev: 'summary', id: 'OTHERVIDEO1', text: 'late' });
         await sleep(50); await drawn();
         assert.ok(texts.indexOf('late') < 0, 'another video\'s late answer is not shown');
+        at(/^ov:pkey$/).run(); await sleep(50); await drawn();
+        assert.strictEqual(d.cmds('gemini_key').length, 0, 'one press: armed only');
+        assert.ok(texts.indexOf('Press again to remove') >= 0, texts.join('|'));
         at(/^ov:pkey$/).run();
-        await until(() => d.cmds('gemini_key').length, 2000, 'Remove key');
+        await until(() => d.cmds('gemini_key').length, 2000, 'Remove key, pressed again');
         assert.deepStrictEqual(d.cmds('gemini_key').slice(-1)[0], { cmd: 'gemini_key', key: null });
         d.send({ ev: 'summary', id: 'ZYXWVUTSRQP', error: 'quota' });   // (an error stays: no ask again by itself)
         const s0 = d.cmds('summary').length;
@@ -1037,6 +1040,12 @@ async function appFrames() {
         assert.strictEqual(d.cmds('summary').length, s0, 'an error is not asked again by itself');
         at(/^ov:pane$/).run();
         await until(() => d.cmds('summary').length > s0, 2000, 'a tap on the error asks again');
+        d.send({ ev: 'state', state: 'playing', id: 'NEXTVIDEO01' });   // the next video on its own, the pane still open
+        for (let k = 0; k < 8; k++) { await sleep(100); await hu.loopFn(); }
+        assert.ok(!d.cmds('summary').some((x) => x.id === 'NEXTVIDEO01'), 'a new video is not summed up at once (a paid ask: only once it stayed)');
+        at(/^ov:tab:summary$/).run();
+        await drawnUntil(() => d.cmds('summary').some((x) => x.id === 'NEXTVIDEO01'), 'Summary tapped: asked now');
+        d.send({ ev: 'state', state: 'playing', id: 'ZYXWVUTSRQP' });
         speedH({ speedVehicleCentreOfGravity: 50 * 64 });
         await sleep(300); await hu.loopFn();
         assert.ok(!at(/^ov:pane$/) && !at(/^ov:notes$/), 'driving (podcast mode): no pane, no button: ' + disp.pageTargets.map((x) => x.key));

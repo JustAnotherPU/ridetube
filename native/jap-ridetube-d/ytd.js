@@ -1307,6 +1307,7 @@ function redactLog(text, k, salt, cacheDir) {
     const ids = k.ids || {};
     longest(Object.keys(ids), 10).forEach((x) => { s = s.split(x).join(tag(ids[x], x)); });
     // the Store's proxy by context, at any length and whichever it was: "through socks5 <host:port>", "proxy <host:port>:"
+    s = s.replace(/AIza[0-9A-Za-z_-]{30,}/g, '[secret]');   // a Gemini key, whichever (the daemon's own is in secrets too)
     s = s.replace(/(\bnetwork: through \w+ |\bproxy )(\[[0-9a-f:.]+\]|[^\s:\[\]]+):\d{1,5}\b/gi, '$1[proxy]');
     // tokens, cookies, e-mails
     s = s.replace(/\b(Bearer|OAuth)\s+[\w.~+\/-]+=*/gi, '$1 [secret]')
@@ -1439,10 +1440,10 @@ Daemon.prototype.uid = function () {
 // Node 8 has no way to skip only the certificate dates, and rejectUnauthorized:false would skip the whole check
 Daemon.prototype.fetch = function (req) {
     try {
-        // sign-in (refresh token, client secret) never crosses date-unchecked TLS: it fails with the clock error
-        // instead, which is not invalid_grant, so the account stays signed in for when the clock is set
+        // sign-in (refresh token, client secret) and the Gemini key never cross date-unchecked TLS: they fail with the
+        // clock error instead, which is not invalid_grant, so the account stays signed in for when the clock is set
         const env = { childEnv: this.proxyEnv() };
-        if (/^https:\/\/[^/]+\/o\/oauth2\//.test(String(req.url || '')) || !this.certTime()) return fetchRequest(Object.assign({}, this.opts, env), this.uid(), req);
+        if (/^https:\/\/([^/]+\/o\/oauth2\/|generativelanguage\.googleapis\.com\/)/.test(String(req.url || '')) || !this.certTime()) return fetchRequest(Object.assign({}, this.opts, env), this.uid(), req);
         const o = Object.assign({}, this.opts, env, { fetchCmd: this.opts.fetcher.concat(['request', '--no-cert-time', '--cache-dir', this.ytc(), '--lease', this.opts.leaseFile]) });
         return fetchRequest(o, this.uid(), Object.assign({}, req, { headers: Object.assign({ 'User-Agent': TV_UA }, req.headers || {}) }));
     } catch (e) { return Promise.reject(e); }
@@ -2174,7 +2175,7 @@ Daemon.prototype.comments = async function (id) {
 // pasted on the phone page): never in the app, a log line or a report. One ask per video at a time, kept 1 h
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent';
 const GEMINI_KEY_RE = /^AIza[0-9A-Za-z_-]{35}$/;
-const SUMMARY_KEEP = 3600000, SUMMARY_MS = 120000, SUMMARY_CHARS = 4000;
+const SUMMARY_KEEP = 3600000, SUMMARY_FAIL_KEEP = 300000, SUMMARY_MS = 120000, SUMMARY_CHARS = 4000;
 const LANG_NAMES = { en: 'English', fr: 'French', nl: 'Dutch', de: 'German', es: 'Spanish', it: 'Italian', pt: 'Portuguese', ru: 'Russian', zh: 'Simplified Chinese', ko: 'Korean' };
 Daemon.prototype.geminiKey = function () {
     if (this.gkey === undefined) { const s = readJson(path.join(this.opts.stateDir, 'gemini.json')); this.gkey = s && GEMINI_KEY_RE.test(s.key) ? s.key : null; }
@@ -2183,6 +2184,7 @@ Daemon.prototype.geminiKey = function () {
 // a key from the phone page (remote.js checked its shape), or null (the app's Remove key): saved, told to the app
 Daemon.prototype.setGeminiKey = function (k) {
     if (k !== null && !GEMINI_KEY_RE.test(String(k))) return false;
+    if (k === this.geminiKey()) return true;   // (pasted again: no rewrite, no new ask)
     const f = path.join(this.opts.stateDir, 'gemini.json'), tmp = f + '.tmp';
     try {
         if (!fs.existsSync(this.opts.stateDir)) { mkdirp(path.dirname(this.opts.stateDir)); fs.mkdirSync(this.opts.stateDir, 0o700); }
@@ -2194,7 +2196,7 @@ Daemon.prototype.setGeminiKey = function (k) {
         }
     } catch (e) { this.log('gemini key: ' + e.message); return false; }
     this.gkey = k;
-    this.summaryKept = {};   // (a failure with the old key is not kept for the new one)
+    this.summaryKept = {}; this.summaryBusy = {};   // (the old key's answers and asks are not the new one's: the app asks again)
     this.log('gemini key ' + (k ? 'saved' : 'removed'));
     this.emit({ ev: 'gemini', set: !!k });
     return true;
@@ -2210,14 +2212,14 @@ Daemon.prototype.summary = async function (id) {
     if (!gk) return this.emit({ ev: 'summary', id: id, error: 'nokey' });
     const lang = LANG_NAMES[this.hl] || 'English', key = id + '/' + lang, c = this.summaryKept || (this.summaryKept = {});
     const k = kept(c, key, SUMMARY_KEEP);
-    if (k) return this.emit({ ev: 'summary', id: id, text: k.text });
+    if (k) return this.emit(k.error ? { ev: 'summary', id: id, error: k.error } : { ev: 'summary', id: id, text: k.text });
     const busy = this.summaryBusy || (this.summaryBusy = {});
     if (busy[key]) return undefined;   // its answer comes
     busy[key] = true;
     const prompt = 'Summarise this YouTube video for someone in a car, in ' + lang + '. First one sentence saying what it is about, '
         + 'then 4 to 8 short points, each on its own line starting with "- ". Plain text only: no markdown, no emoji, no title.';
     const body = { contents: [{ parts: [{ fileData: { fileUri: 'https://www.youtube.com/watch?v=' + id } }, { text: prompt }] }],
-        generationConfig: { maxOutputTokens: 4096, mediaResolution: 'MEDIA_RESOLUTION_LOW' } };
+        generationConfig: { maxOutputTokens: 8192, mediaResolution: 'MEDIA_RESOLUTION_LOW' } };
     try {
         const r = await this.opts.ytRequest('POST', this.opts.geminiUrl || GEMINI_URL, { 'x-goog-api-key': gk, 'User-Agent': 'jap-ridetube-d' }, body, SUMMARY_MS);
         let j = null;
@@ -2226,11 +2228,12 @@ Daemon.prototype.summary = async function (id) {
         if (r.status !== 200) {
             const why = r.status === 429 ? 'quota' : (r.status === 400 && /API_KEY_INVALID|API key not valid/.test(r.body)) || r.status === 401 || r.status === 403 ? 'badkey' : 'failed';
             this.log('summary: HTTP ' + r.status + ' (' + why + ')');
+            keep(c, key, { error: why, t: Date.now() - SUMMARY_KEEP + SUMMARY_FAIL_KEEP }, SUMMARY_KEEP);
             return this.emit({ ev: 'summary', id: id, error: why });
         }
         const parts = (((((j || {}).candidates || [])[0] || {}).content || {}).parts) || [];
         const text = plainSummary(parts.filter((p) => p && !p.thought && typeof p.text === 'string').map((p) => p.text).join(''));
-        if (!text) { this.log('summary: empty answer'); return this.emit({ ev: 'summary', id: id, error: 'failed' }); }
+        if (!text) { this.log('summary: empty answer'); keep(c, key, { error: 'failed', t: Date.now() - SUMMARY_KEEP + SUMMARY_FAIL_KEEP }, SUMMARY_KEEP); return this.emit({ ev: 'summary', id: id, error: 'failed' }); }
         this.log('summary: ' + text.length + ' chars');
         keep(c, key, { text: text }, SUMMARY_KEEP);
         return this.emit({ ev: 'summary', id: id, text: text });
@@ -2583,6 +2586,7 @@ Daemon.prototype.known = function () {
     walk(readJson(this.opts.accountFile));
     walk(this.account.cred);
     walk(this.account.pending);
+    if (this.geminiKey()) secrets.push(this.gkey);
     // the Store's proxy: its host, user name and password (raw and as written in a URL) stay out of reports
     const px = proxy.readSetting(this.opts.storeConf);
     const quoted = (x) => encodeURIComponent(x).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());   // Python's quote(safe='')
