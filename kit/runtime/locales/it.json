@@ -252,5 +252,19 @@
   "Repeat": "Ripeti",
   "Repeat on": "Ripeti: sì",
   "Repeat off": "Ripeti: no",
-  "Repeat: play the video again when it ends": "Ripeti: riproduci di nuovo il video alla fine"
+  "Repeat: play the video again when it ends": "Ripeti: riproduci di nuovo il video alla fine",
+  "Comments": "Commenti",
+  "Summary": "Riassunto",
+  "Remove key": "Rimuovi la chiave",
+  "Summary by Gemini": "Riassunto di Gemini",
+  "Get a free Gemini API key at aistudio.google.com/apikey, then paste it on the Phone remote page (in the menu). Gemini then sums up each video here.": "Ottieni una chiave API di Gemini gratuita su aistudio.google.com/apikey, poi incollala nella pagina Telecomando dal telefono (nel menu). Gemini riassumerà qui ogni video.",
+  "Gemini is watching the video...": "Gemini sta guardando il video...",
+  "Gemini refused the key: paste a new one on the Phone remote page": "Gemini ha rifiutato la chiave: incollane una nuova nella pagina Telecomando dal telefono",
+  "The Gemini key has no free quota left for now: try again later": "La chiave Gemini per ora non ha più quota gratuita: riprova più tardi",
+  "Gemini could not sum up this video - tap to try again": "Gemini non è riuscito a riassumere questo video - tocca per riprovare",
+  "No connection - tap to try again": "Nessuna connessione - tocca per riprovare",
+  "Loading comments...": "Caricamento dei commenti...",
+  "The comments could not be loaded - tap to try again": "Impossibile caricare i commenti - tocca per riprovare",
+  "No comments": "Nessun commento",
+  "{count} likes": "{count} Mi piace"
 }

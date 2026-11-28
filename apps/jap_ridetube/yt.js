@@ -8,6 +8,7 @@
  *                         send_logs{app}: the service's recent log, redacted, to the developer
  *                         hello{app,lang,region?}: on connect, after the rest; the service's caps come back
  *                         health (cap health), related{id} (cap related)
+ *                         comments{id} (cap comments), summary{id} (cap summary), gemini_key{key:null}: the Gemini key removed
  *                         library, download{id,meta,quality}, remove{id}, auto_download{max} (cap download)
  *          Daemon -> app: (a played video is deleted from the car once stopped; a download stays until removed and
  *                         plays with no network)
@@ -26,6 +27,8 @@
  *                         hello's clock "2026-10-13", then clock{clock|null}: the head unit's clock is wrong and the
  *                         service skips the certificate dates (main.js warns the driver); an older service: never
  *                         health{key,ok,text} per check, then health{done:true}; related{id,items|error}
+ *                         comments{id,items:[{a,t,l}]|error}; summary{id,text|error:nokey|badkey|quota|failed|offline}
+ *                         gemini{set}: whether the service holds a Gemini key (after hello, and when it changes)
  *                         library{items:[{id,title,channel,duration_s,ready,pct?,error?,auto?}]}: the downloads, newest
  *                         first, on every change; auto_download{max}; error{msg,offline:true}: a play failed with no network
  *                         a tile may carry short:true (a Short: shown only with the Show Shorts setting)
@@ -136,6 +139,8 @@ class Model {
         this.logs = null;            // a log report: {state: confirm|sending|sent|error, code (sent), msg (error), t}
         this.related = null;         // watch-next (cap related): {id, items, loading, error, t}
         this.health = null;          // the health check (cap health): {items:[{key, ok, text}], loading, error, t}
+        this.notes = null;           // the player's side pane (caps comments, summary): {id, comments, summary}, each {items|text, loading, error}
+        this.gemini = false;         // the service holds a Gemini key (summary)
         this.resumeWait = false;     // a fresh play: its first tick says whether the service resumed it
         this.resumed = null;         // {id, ms, until}: "Resumed at 12:34 · Start over" shows until then
         this.ytdlpAuto = true;       // the yt-dlp updates setting, told to the daemon on every connect
@@ -164,7 +169,7 @@ class Model {
     setConnected(on) {
         this.connected = on;
         if (on) { this.send(Object.assign({ cmd: 'hello' }, this.hi)); this.send({ cmd: 'status' }); this.send({ cmd: 'auth_status' }); this.send({ cmd: 'positions' }); this.videoOn = null; this._video(); } else {
-            this.caps = []; this.clock = null; this.library = [];
+            this.caps = []; this.clock = null; this.library = []; this.notes = null;
             this.searching = false; this.state = 'idle'; this.pending.clear();
             this.auth = { state: 'unknown', code: null, url: null, msg: null };
             Object.keys(this.feeds).forEach((w) => { this.feeds[w].loading = false; });
@@ -520,6 +525,39 @@ class Model {
         if (m.error) r.error = String(m.error); else { r.error = null; r.items = valid(m.items, FEED_MAX); this._prune(); }
         if (this.onRelated) this.onRelated(r);                                    // (main.js: a wheel tap waiting for it)
     }
+    /** the side pane's comments (what: 'comments') or Gemini summary ('summary') of id, asked once per id */
+    loadNotes(id, what, force) {
+        if (!this.can(what) || !isVid(id)) return false;
+        if (!this.notes || this.notes.id !== id) this.notes = { id, comments: null, summary: null };
+        if (this.notes[what] && !force) return false;          // (an error stays until a tap asks again)
+        this.notes[what] = { loading: true, error: null, items: [], text: '' };
+        this._changed();
+        if (this.send({ cmd: what, id })) return true;
+        this.notes[what] = { loading: false, error: 'offline', items: [], text: '' };
+        return false;
+    }
+    _note(what, m) {
+        const n = this.notes;
+        if (!n || m.id !== n.id || !n[what]) return null;                       // another video's late answer
+        n[what].loading = false;
+        n[what].error = m.error ? String(m.error) : null;
+        return n[what];
+    }
+    ev_comments(m) {
+        const c = this._note('comments', m);
+        if (c && !c.error) c.items = (Array.isArray(m.items) ? m.items : []).slice(0, 40)
+            .filter((x) => x && typeof x.t === 'string').map((x) => ({ a: String(x.a || ''), t: x.t, l: String(x.l || '') }));
+    }
+    ev_summary(m) {
+        const c = this._note('summary', m);
+        if (c && !c.error) c.text = typeof m.text === 'string' ? m.text : '';
+    }
+    ev_gemini(m) {
+        this.gemini = m.set === true;
+        if (this.notes && this.notes.summary && !this.notes.summary.loading) this.notes.summary = null;   // asked again with the new key
+    }
+    /** the Remove key button: the service forgets the Gemini key */
+    removeGeminiKey() { return this.can('summary') && this.send({ cmd: 'gemini_key', key: null }); }
     /** run the service's health check (rows replace the last run's as they come); never two at once */
     runHealth() {
         if (!this.can('health') || (this.health && this.health.loading)) return false;

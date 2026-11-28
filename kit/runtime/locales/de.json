@@ -252,5 +252,19 @@
   "Repeat": "Wiederholen",
   "Repeat on": "Wiederholen an",
   "Repeat off": "Wiederholen aus",
-  "Repeat: play the video again when it ends": "Wiederholen: das Video am Ende erneut abspielen"
+  "Repeat: play the video again when it ends": "Wiederholen: das Video am Ende erneut abspielen",
+  "Comments": "Kommentare",
+  "Summary": "Zusammenfassung",
+  "Remove key": "Schlüssel entfernen",
+  "Summary by Gemini": "Zusammenfassung von Gemini",
+  "Get a free Gemini API key at aistudio.google.com/apikey, then paste it on the Phone remote page (in the menu). Gemini then sums up each video here.": "Hol dir einen kostenlosen Gemini-API-Schlüssel auf aistudio.google.com/apikey und füge ihn auf der Seite „Handy als Fernbedienung“ (im Menü) ein. Gemini fasst dann jedes Video hier zusammen.",
+  "Gemini is watching the video...": "Gemini schaut sich das Video an...",
+  "Gemini refused the key: paste a new one on the Phone remote page": "Gemini hat den Schlüssel abgelehnt: Füge auf der Seite „Handy als Fernbedienung“ einen neuen ein",
+  "The Gemini key has no free quota left for now: try again later": "Das kostenlose Kontingent des Gemini-Schlüssels ist vorerst aufgebraucht: später erneut versuchen",
+  "Gemini could not sum up this video - tap to try again": "Gemini konnte dieses Video nicht zusammenfassen - tippen zum Wiederholen",
+  "No connection - tap to try again": "Keine Verbindung - tippen zum Wiederholen",
+  "Loading comments...": "Kommentare werden geladen...",
+  "The comments could not be loaded - tap to try again": "Die Kommentare konnten nicht geladen werden - tippen zum Wiederholen",
+  "No comments": "Keine Kommentare",
+  "{count} likes": "{count} Likes"
 }

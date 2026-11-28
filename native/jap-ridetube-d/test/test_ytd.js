@@ -72,7 +72,8 @@ function mkVideo(id, opts) {
 
 // ---- fake www.youtube.com (ytRequest): the TV page, its base script, device code, token, browse
 const yt = { calls: [], inline: false, expiresIn: 1800, token: () => ({ error: 'authorization_pending' }), browse: null };
-const SECRETS = ['SeCrEt-1', 'DEV-CODE-XYZ', 'ACCESS-1', 'ACCESS-2', 'ACCESS-3', 'REFRESH-1'];
+const GKEY = 'AIzaSyFAKEfakeFAKEfakeFAKEfakeFAKE12345';   // a Gemini API key's shape (AIza + 35)
+const SECRETS = ['SeCrEt-1', 'DEV-CODE-XYZ', 'ACCESS-1', 'ACCESS-2', 'ACCESS-3', 'REFRESH-1', GKEY];
 const CRED = 'clientId:"123-abc.apps.googleusercontent.com",\nqz:"SeCrEt-1"';
 const fakeYt = async (method, url, headers, body) => {
     yt.calls.push({ method: method, url: url, headers: headers, body: body });
@@ -88,6 +89,7 @@ const fakeYt = async (method, url, headers, body) => {
     if (url === 'https://www.youtube.com/youtubei/v1/search') return yt.search(headers, body);
     if (url === 'https://www.youtube.com/youtubei/v1/next' && yt.next) return yt.next(headers, body);
     if (url.indexOf('https://sponsor.ajay.app/api/skipSegments/') === 0 && yt.sb) return yt.sb(url);
+    if (url.indexOf('https://generativelanguage.googleapis.com/') === 0 && yt.gemini) return yt.gemini(headers, body, url);
     if (url === 'https://www.youtube.com/youtubei/v1/player') return json({ playbackTracking: { videostatsPlaybackUrl: { baseUrl: 'https://s.youtube.com/api/stats/playback?docid=x&ei=E' }, videostatsWatchtimeUrl: { baseUrl: 'https://s.youtube.com/api/stats/watchtime?docid=x&ei=E' } } });
     if (url.indexOf('https://s.youtube.com/api/stats/') === 0) return { status: 204, body: '' };
     return { status: 404, body: '' };
@@ -2543,8 +2545,8 @@ async function main() {
     });
 
     await t('hello: service version and caps; lang / region kept for the connection; a bad one dropped, never refused', async () => {
-        const FROZEN = ['health', 'related', 'hist', 'ytdlp', 'remote', 'proxy', 'stream', 'download', 'loop'];
-        assert.deepStrictEqual(CAPS, ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop'], 'what of the protocol answers for real (WP1: related, hist; WP4: health; WP9: remote; WP6: ytdlp; 0.5.0: download; 0.5.3: proxy, store or off; 0.5.8: loop)');
+        const FROZEN = ['health', 'related', 'hist', 'ytdlp', 'remote', 'proxy', 'stream', 'download', 'loop', 'comments', 'summary'];
+        assert.deepStrictEqual(CAPS, ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary'], 'what of the protocol answers for real (WP1: related, hist; WP4: health; WP9: remote; WP6: ytdlp; 0.5.0: download; 0.5.3: proxy, store or off; 0.5.8: loop; 0.5.9: comments, summary)');
         assert.ok(CAPS.every((x) => FROZEN.indexOf(x) >= 0), 'caps only from the frozen names');
         c.clear();
         c.send({ cmd: 'hello', app: '0.4.0', lang: 'ru', region: 'RU' });
@@ -2834,6 +2836,123 @@ async function main() {
         c.send({ cmd: 'related', id: 'YYYYYYYYYY1' });
         assert.strictEqual((await c.waitFor((x) => x.ev === 'related')).items.length, 100);
         yt.search = () => ok(SEARCH); yt.next = null;
+    });
+
+    // the WEB /next answers' shapes as YouTube sent them (2026-11-28): the comment section's continuation, then the
+    // comments as frameworkUpdates' commentEntityPayload mutations
+    const webNext = (tok) => ({ contents: { twoColumnWatchNextResults: { results: { results: { contents: [{ itemSectionRenderer: {
+        sectionIdentifier: 'comment-item-section', contents: tok ? [{ continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: tok, request: 'CONTINUATION_REQUEST_TYPE_WATCH_NEXT' } } } }] : [] } }] } } } } });
+    const cmt = (a, t, l) => ({ payload: { commentEntityPayload: { author: { displayName: a }, properties: { content: { content: t }, publishedTime: '2 days ago' }, toolbar: { likeCountNotliked: l } } } });
+    const webComments = (list) => ({ frameworkUpdates: { entityBatchUpdate: { mutations: [{ payload: { engagementToolbarStateEntityPayload: {} } }].concat(list) } } });
+
+    await t('comments: the WEB client, anonymous, the section\'s continuation then its comments; trimmed; kept 10 min per video and language; none; offline; only the count logged', async () => {
+        const id = 'dQw4w9WgXcQ';
+        c.clear(); yt.calls.length = 0; d.commentsKept = {}; logs.length = 0;
+        const many = [cmt('@a', '  First\r\nline two ', '1.2K'), cmt('@b', '', '3')].concat(Array.from({ length: 50 }, (_, i) => cmt('@n' + i, 'x'.repeat(700), '')));
+        yt.next = (h, b) => ({ status: 200, body: JSON.stringify(b.continuation ? webComments(b.continuation === 'TOK-1' ? many : []) : webNext('TOK-1')) });
+        c.send({ cmd: 'comments', id: id });
+        const e = await c.waitFor((x) => x.ev === 'comments');
+        assert.deepStrictEqual(e.items[0], { a: '@a', t: 'First\nline two', l: '1.2K' }, 'trimmed, \\r dropped');
+        assert.strictEqual(e.items.length, 40, 'at most 40 (the empty one left out)');
+        assert.strictEqual(e.items[1].t.length, 600, 'at most 600 characters');
+        const calls = ytCalls('/youtubei/v1/next');
+        assert.deepStrictEqual(calls.map((x) => [x.body.videoId, x.body.continuation, x.body.context.client.clientName, x.headers['User-Agent'].indexOf('Chrome') > 0, !!x.headers.Authorization]),
+            [[id, undefined, 'WEB', true, false], [undefined, 'TOK-1', 'WEB', true, false]], 'WEB, a desktop browser, never the account');
+        assert.ok(logs.indexOf('comments: 40') >= 0 && !logs.some((m) => /First|@a/.test(m)), logs.join('|'));
+        c.clear();
+        c.send({ cmd: 'comments', id: id });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'comments'), e, 'kept');
+        assert.strictEqual(ytCalls('/youtubei/v1/next').length, 2, 'not asked again');
+        c.send({ cmd: 'hello', app: '0.4.0', lang: 'fr', region: 'BE' });
+        await c.waitFor((x) => x.ev === 'hello');
+        c.clear();
+        c.send({ cmd: 'comments', id: id });
+        await c.waitFor((x) => x.ev === 'comments');
+        assert.deepStrictEqual(ytCalls('/youtubei/v1/next').slice(-1)[0].body.context.client, { clientName: 'WEB', clientVersion: '2.20261120.01.00', hl: 'fr', gl: 'BE' }, 'in hello\'s language');
+        c.send({ cmd: 'hello', app: '0.4.0' });
+        await waitUntil(() => d.hl === null);
+        yt.next = () => ({ status: 200, body: JSON.stringify(webNext(null)) });
+        c.clear();
+        c.send({ cmd: 'comments', id: 'NoComments1' });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'comments'), { ev: 'comments', id: 'NoComments1', items: [] }, 'comments turned off: none');
+        yt.next = () => Promise.reject(new Error('ENETUNREACH'));
+        c.clear();
+        c.send({ cmd: 'comments', id: 'Offline0001' });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'comments'), { ev: 'comments', id: 'Offline0001', error: 'comments offline' });
+        c.clear();
+        c.send({ cmd: 'comments', id: 'bad' });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'comments'), { ev: 'comments', id: 'bad', error: 'bad id' });
+        yt.next = null;
+    });
+
+    await t('summary: none without a key; the user\'s key (0600 file, header only) -> Gemini on the video\'s link in hello\'s language; plain text, kept 1 h; quota, bad key; Remove key; never the key or the text in the log', async () => {
+        const id = 'dQw4w9WgXcQ', f = path.join(d.opts.stateDir, 'gemini.json');
+        try { fs.unlinkSync(f); } catch (e) { /* none */ }
+        d.gkey = undefined; d.summaryKept = {}; c.clear(); yt.calls.length = 0; logs.length = 0;
+        c.send({ cmd: 'hello', app: '0.4.0' });
+        await c.waitFor((x) => x.ev === 'gemini' && x.set === false);
+        c.send({ cmd: 'summary', id: id });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'summary'), { ev: 'summary', id: id, error: 'nokey' });
+        assert.strictEqual(yt.calls.length, 0, 'nothing asked');
+        c.clear();
+        c.send({ cmd: 'gemini_key', key: GKEY });
+        assert.strictEqual((await c.waitFor((x) => x.ev === 'error')).cmd, 'gemini_key', 'the app never sets a key');
+        assert.strictEqual(d.setGeminiKey('AIza-short'), false, 'only a key\'s shape');
+        c.clear();
+        assert.strictEqual(d.setGeminiKey(GKEY), true);
+        await c.waitFor((x) => x.ev === 'gemini' && x.set === true);
+        assert.strictEqual(fs.statSync(f).mode & 0o777, 0o600, 'root only');
+        assert.deepStrictEqual(JSON.parse(fs.readFileSync(f, 'utf8')), { key: GKEY });
+        d.gkey = undefined;
+        assert.strictEqual(d.geminiKey(), GKEY, 'read back after a restart');
+        let answer = { status: 200, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: 'thinking', thought: true }, { text: '## A **song**\n* Rick sings\n\n\n- never gives up' }] } }] }) };
+        yt.gemini = () => answer;
+        c.send({ cmd: 'hello', app: '0.4.0', lang: 'de', region: 'DE' });
+        await c.waitFor((x) => x.ev === 'hello');
+        c.clear();
+        c.send({ cmd: 'summary', id: id });
+        const e = await c.waitFor((x) => x.ev === 'summary');
+        assert.deepStrictEqual(e, { ev: 'summary', id: id, text: 'A song\n- Rick sings\n\n- never gives up' }, 'no markdown, no thoughts');
+        const g = yt.calls.filter((x) => /generativelanguage/.test(x.url));
+        assert.strictEqual(g.length, 1);
+        assert.strictEqual(g[0].url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent', 'the key never in the URL');
+        assert.strictEqual(g[0].headers['x-goog-api-key'], GKEY);
+        assert.strictEqual(g[0].body.contents[0].parts[0].fileData.fileUri, 'https://www.youtube.com/watch?v=' + id);
+        assert.ok(/in German\b/.test(g[0].body.contents[0].parts[1].text), g[0].body.contents[0].parts[1].text);
+        c.clear();
+        c.send({ cmd: 'summary', id: id });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'summary'), e, 'kept');
+        assert.strictEqual(yt.calls.filter((x) => /generativelanguage/.test(x.url)).length, 1, 'not asked again');
+        c.send({ cmd: 'hello', app: '0.4.0' });
+        await waitUntil(() => d.hl === null);
+        for (const [st, body, why] of [[429, '{}', 'quota'], [400, '{"error":{"details":[{"reason":"API_KEY_INVALID"}]}}', 'badkey'], [403, '{}', 'badkey'], [500, '{}', 'failed'], [200, '{"candidates":[]}', 'failed']]) {
+            answer = { status: st, body: body };
+            d.summaryKept = {}; c.clear();
+            c.send({ cmd: 'summary', id: id });
+            assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'summary'), { ev: 'summary', id: id, error: why }, st + ' ' + body);
+        }
+        yt.gemini = () => Promise.reject(new Error('connect ETIMEDOUT ' + GKEY));
+        d.summaryKept = {}; c.clear();
+        c.send({ cmd: 'summary', id: id });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'summary'), { ev: 'summary', id: id, error: 'offline' });
+        // two asks at once: one request
+        let n = 0;
+        yt.gemini = async () => { n++; await sleep(150); return { status: 200, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Once.' }] } }] }) }; };
+        d.summaryKept = {}; c.clear();
+        c.send({ cmd: 'summary', id: id }); c.send({ cmd: 'summary', id: id });
+        await c.waitFor((x) => x.ev === 'summary' && x.text === 'Once.');
+        assert.strictEqual(n, 1, 'one at a time per video');
+        c.clear();
+        c.send({ cmd: 'gemini_key', key: null });
+        await c.waitFor((x) => x.ev === 'gemini' && x.set === false);
+        assert.ok(!fs.existsSync(f), 'removed');
+        c.clear();
+        c.send({ cmd: 'summary', id: id });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'summary'), { ev: 'summary', id: id, error: 'nokey' }, 'nothing kept for the old key');
+        const all = logs.join('\n');
+        assert.ok(all.indexOf(GKEY) < 0 && all.indexOf('Rick') < 0 && all.indexOf('Once.') < 0, 'neither the key nor the text logged: ' + all);
+        assert.ok(/summary: 37 chars/.test(all) && /summary: HTTP 429 \(quota\)/.test(all) && /gemini key removed/.test(all), all);
+        yt.gemini = null;
     });
 
     await t('hl / gl from hello reach feeds, search and related; the Playlists page stays English; no hello: hl en, no gl; caps related + hist', async () => {
@@ -4261,6 +4380,23 @@ async function main() {
             assert.deepStrictEqual(app.evs.filter((x) => x.ev === 'remote_do'), [], 'nothing reached the app');
         });
 
+        await t('WP9 a Gemini key pasted on the phone: saved by root (0600), the app told, never searched; another shape stays a search', async () => {
+            app.clear();
+            try { fs.unlinkSync(path.join(dr.opts.stateDir, 'gemini.json')); } catch (e) { /* none */ }
+            dr.gkey = undefined;
+            const a = await req('POST', '/api/send', { token: token, body: { text: ' ' + GKEY + '\n' } });
+            assert.deepStrictEqual([a.status, a.json], [200, { ok: true, did: 'gemini_key' }]);
+            assert.deepStrictEqual(await app.waitFor((x) => x.ev === 'gemini'), { ev: 'gemini', set: true });
+            assert.strictEqual(dr.geminiKey(), GKEY);
+            assert.strictEqual(fs.statSync(path.join(dr.opts.stateDir, 'gemini.json')).mode & 0o777, 0o600);
+            const b = await req('POST', '/api/send', { token: token, body: { text: GKEY + 'x' } });
+            assert.deepStrictEqual([b.status, b.json.did], [200, 'search'], 'not a key: a search as before');
+            assert.ok(!app.evs.some((x) => x.ev === 'remote_do' && String(x.q).indexOf('AIza') >= 0 && x.q === GKEY), 'the key never searched');
+            app.clear();
+            dr.setGeminiKey(null);
+            await app.waitFor((x) => x.ev === 'gemini' && x.set === false);   // (before the next test counts what the app got)
+        });
+
         await t('WP9 remote.sock: only search, play and status pass; root checks the id and the query again', async () => {
             const n0 = app.evs.length;
             const ph = await client(rsock);   // (as the child: it is remote.sock's one client)
@@ -4271,6 +4407,7 @@ async function main() {
             assert.deepStrictEqual(await ask({ rid: 20, cmd: 'play', id: 'nope' }), { rid: 20, error: 'That link is not a YouTube video' });
             assert.deepStrictEqual(await ask({ rid: 21, cmd: 'play', id: { a: 1 } }), { rid: 21, error: 'That link is not a YouTube video' });
             assert.deepStrictEqual(await ask({ rid: 22, cmd: 'search', q: 'x'.repeat(201) }), { rid: 22, error: 'Type a search (at most 200 characters)' });
+            assert.deepStrictEqual(await ask({ rid: 23, cmd: 'gemini_key', key: 'AIza' }), { rid: 23, error: 'Not allowed' }, 'a key\'s shape only');
             assert.deepStrictEqual(await ask({ rid: 23, cmd: 'search', q: ['cats'] }), { rid: 23, error: 'Type a search (at most 200 characters)' });
             ph.clear(); ph.write('not json\n');
             assert.deepStrictEqual(await ph.waitFor((x) => x.error), { rid: null, error: 'Not allowed' });

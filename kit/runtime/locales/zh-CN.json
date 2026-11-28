@@ -284,5 +284,19 @@
   "Repeat": "重复播放",
   "Repeat on": "重复播放：开",
   "Repeat off": "重复播放：关",
-  "Repeat: play the video again when it ends": "重复播放：视频结束后从头再次播放"
+  "Repeat: play the video again when it ends": "重复播放：视频结束后从头再次播放",
+  "Comments": "评论",
+  "Summary": "摘要",
+  "Remove key": "移除密钥",
+  "Summary by Gemini": "Gemini 摘要",
+  "Get a free Gemini API key at aistudio.google.com/apikey, then paste it on the Phone remote page (in the menu). Gemini then sums up each video here.": "在 aistudio.google.com/apikey 免费获取 Gemini API 密钥，然后粘贴到手机遥控页面（在菜单中）。Gemini 会在这里为每个视频生成摘要。",
+  "Gemini is watching the video...": "Gemini 正在观看视频...",
+  "Gemini refused the key: paste a new one on the Phone remote page": "Gemini 拒绝了该密钥：请在手机遥控页面粘贴新的密钥",
+  "The Gemini key has no free quota left for now: try again later": "Gemini 密钥的免费额度暂时用完：请稍后再试",
+  "Gemini could not sum up this video - tap to try again": "Gemini 无法为此视频生成摘要 - 点按重试",
+  "No connection - tap to try again": "没有网络连接 - 点按重试",
+  "Loading comments...": "正在加载评论...",
+  "The comments could not be loaded - tap to try again": "无法加载评论 - 点按重试",
+  "No comments": "暂无评论",
+  "{count} likes": "{count} 个赞"
 }

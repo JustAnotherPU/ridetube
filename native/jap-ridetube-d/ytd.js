@@ -32,7 +32,7 @@ const VERSION = '0.5.8';   // component.json's (test_ytd.js checks): sent with a
 const BUILT = '2026-11-26';
 // what `hello` says this build answers for real. The frozen names: health, related, hist (feed hist|liked), ytdlp,
 // remote, proxy, stream, download (library, download, remove, auto_download). A package adds its name here (through the integrator) once its command works
-const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop'];
+const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary'];
 const LANG_RE = /^[a-z]{2}$/, REGION_RE = /^[A-Z]{2}$/;   // hello's lang ("ru") and region ("RU")
 // the log relay (send_logs posts <REPORT_URL>/v1/report): the only place reports go. MGU_YT_REPORT_URL or opts.reportUrl override it
 const REPORT_URL = 'https://ridetube-logs.ridetube-relay.workers.dev';
@@ -1422,7 +1422,7 @@ function Daemon(o) {
     this.webUid = null;    // the phone remote's server (remote.js), picked when it is first turned on
     this.rc = new (require('./remote.js').Remote)(this.opts, {
         log: this.log, emit: (o) => this.emit(o), hasApp: () => !!this.client, shared: () => this.sockShared(), idRe: ID_RE,
-        uid: () => this.remoteUid(),
+        uid: () => this.remoteUid(), geminiKey: (k) => this.setGeminiKey(k),
         status: () => ({ state: this.state, id: this.cur ? this.cur.id : null, title: this.cur ? this.cur.title : null, elapsed: this.elapsed, total: this.total })
     });
     this.account = new Account(this.opts, (o) => this.emit(o), () => tvClient(this.hl, this.gl));
@@ -2043,6 +2043,9 @@ Daemon.prototype.onLine = function (line) {
     case 'hello': return this.hello(m);
     case 'health': return this.health();
     case 'related': return this.related(m.id);
+    case 'comments': return this.comments(m.id);
+    case 'summary': return this.summary(m.id);
+    case 'gemini_key': return m.key === null ? this.setGeminiKey(null) : this.emit({ ev: 'error', cmd: 'gemini_key', msg: 'only null (the phone page sets a key)' });
     case 'remote': return this.remote(m.on, m.lang);   // 0.4.1
     case 'proxy': return this.proxy(m.mode);
     case 'library': return this.sendLibrary();   // 0.5.0
@@ -2064,7 +2067,8 @@ Daemon.prototype.hello = function (m) {
     if (clk) this.log('clock wrong (' + clk + '): certificate dates not checked');
     // WP8: `stream` only where the videos go to RAM (a car without a tmpfs keeps them on flash, as before)
     const caps = CAPS.slice().concat(this.ram ? ['stream'] : []);
-    return this.emit(Object.assign({ ev: 'hello', service: VERSION, caps: caps }, clk ? { clock: clk } : {}));
+    this.emit(Object.assign({ ev: 'hello', service: VERSION, caps: caps }, clk ? { clock: clk } : {}));
+    return this.emit({ ev: 'gemini', set: !!this.geminiKey() });
 };
 // commands of the frozen protocol whose package has not landed: each answers this until its package replaces the body
 Daemon.prototype.notImplemented = function (cmd) { return this.emit({ ev: 'error', cmd: cmd, msg: 'not implemented ' + cmd }); };
@@ -2094,6 +2098,146 @@ Daemon.prototype.related = async function (id) {
     Object.keys(c).forEach((x) => { if (Date.now() - c[x].t >= RELATED_KEEP) delete c[x]; });   // old ones go: no unbounded map
     c[key] = { t: Date.now(), g: g, items: items };
     return this.emit({ ev: 'related', id: id, items: items });
+};
+// `comments` {id} -> comments{id, items:[{a: author, t: text, l: likes "1.2K"}]} or comments{id, error}: the watch
+// page's top comments, as the WEB client reads them (the TV client has none). Anonymous, in hello's language; kept
+// 10 min per video and language. Only lengths are logged (a report carries the log)
+const WEB_CLIENT = { clientName: 'WEB', clientVersion: '2.20261120.01.00' };
+const WEB_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const COMMENTS_MAX = 40, COMMENT_CHARS = 600, KEEP_MAX = 30;
+// the comments' continuation token in a /next answer: the comment section's continuation item
+function commentsToken(j) {
+    let tok = null;
+    const walk = (o, d) => {
+        if (tok || !o || typeof o !== 'object' || d > 40) return;
+        if (o.sectionIdentifier === 'comment-item-section' && Array.isArray(o.contents)) {
+            o.contents.forEach((c) => {
+                const t = c && c.continuationItemRenderer && c.continuationItemRenderer.continuationEndpoint;
+                const k = t && t.continuationCommand && t.continuationCommand.token;
+                if (!tok && typeof k === 'string') tok = k;
+            });
+        }
+        (Array.isArray(o) ? o : Object.keys(o).map((k) => o[k])).forEach((v) => walk(v, d + 1));
+    };
+    walk(j, 0);
+    return tok;
+}
+// the comments of a continuation answer (frameworkUpdates' commentEntityPayload, in YouTube's order)
+function commentItems(j) {
+    const ms = (((j || {}).frameworkUpdates || {}).entityBatchUpdate || {}).mutations;
+    const out = [];
+    (Array.isArray(ms) ? ms : []).forEach((m) => {
+        const p = m && m.payload && m.payload.commentEntityPayload;
+        if (!p || out.length >= COMMENTS_MAX) return;
+        const t = String(((p.properties || {}).content || {}).content || '').replace(/\r/g, '').trim().slice(0, COMMENT_CHARS);
+        if (!t) return;
+        out.push({ a: String((p.author || {}).displayName || '').slice(0, 60), t: t, l: String((p.toolbar || {}).likeCountNotliked || '').trim().slice(0, 12) });
+    });
+    return out;
+}
+// a kept answer cache (comments, summary): at most KEEP_MAX, each for ms
+function kept(c, key, ms) { const k = c[key]; return k && Date.now() - k.t < ms ? k : null; }
+function keep(c, key, v, ms) {
+    Object.keys(c).forEach((x) => { if (Date.now() - c[x].t >= ms) delete c[x]; });
+    const ks = Object.keys(c);
+    if (ks.length >= KEEP_MAX) delete c[ks[0]];
+    c[key] = Object.assign({ t: Date.now() }, v);
+}
+Daemon.prototype.comments = async function (id) {
+    if (!ID_RE.test(String(id))) return this.emit({ ev: 'comments', id: String(id), error: 'bad id' });
+    const key = id + '/' + (this.hl || '') + '/' + (this.gl || ''), c = this.commentsKept || (this.commentsKept = {});
+    const k = kept(c, key, RELATED_KEEP);
+    if (k) return this.emit({ ev: 'comments', id: id, items: k.items });
+    const client = Object.assign({}, WEB_CLIENT, this.hl ? { hl: this.hl } : {}, this.gl ? { gl: this.gl } : {});
+    const ask = (b) => this.account.json('POST', YT + '/youtubei/v1/next', Object.assign({ context: { client: client } }, b), { 'User-Agent': WEB_UA });
+    let items;
+    try {
+        const r = await ask({ videoId: id });
+        if (r.status !== 200 || !r.j) throw new Error('next ' + r.status);
+        const tok = commentsToken(r.j);
+        if (!tok) items = [];   // comments turned off, or none
+        else {
+            const r2 = await ask({ continuation: tok });
+            if (r2.status !== 200 || !r2.j) throw new Error('comments ' + r2.status);
+            items = commentItems(r2.j);
+        }
+    } catch (e) {
+        this.log('comments: ' + e.message);
+        return this.emit({ ev: 'comments', id: id, error: e.noUid ? e.message : 'comments offline' });
+    }
+    this.log('comments: ' + items.length);
+    keep(c, key, { items: items }, RELATED_KEEP);
+    return this.emit({ ev: 'comments', id: id, items: items });
+};
+// `summary` {id} -> summary{id, text} or summary{id, error: nokey|badkey|quota|failed|offline}: Gemini watches the
+// video (its YouTube link) and sums it up in hello's language. The user's own Gemini API key (state/gemini.json, 0600,
+// pasted on the phone page): never in the app, a log line or a report. One ask per video at a time, kept 1 h
+const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent';
+const GEMINI_KEY_RE = /^AIza[0-9A-Za-z_-]{35}$/;
+const SUMMARY_KEEP = 3600000, SUMMARY_MS = 120000, SUMMARY_CHARS = 4000;
+const LANG_NAMES = { en: 'English', fr: 'French', nl: 'Dutch', de: 'German', es: 'Spanish', it: 'Italian', pt: 'Portuguese', ru: 'Russian', zh: 'Simplified Chinese', ko: 'Korean' };
+Daemon.prototype.geminiKey = function () {
+    if (this.gkey === undefined) { const s = readJson(path.join(this.opts.stateDir, 'gemini.json')); this.gkey = s && GEMINI_KEY_RE.test(s.key) ? s.key : null; }
+    return this.gkey;
+};
+// a key from the phone page (remote.js checked its shape), or null (the app's Remove key): saved, told to the app
+Daemon.prototype.setGeminiKey = function (k) {
+    if (k !== null && !GEMINI_KEY_RE.test(String(k))) return false;
+    const f = path.join(this.opts.stateDir, 'gemini.json'), tmp = f + '.tmp';
+    try {
+        if (!fs.existsSync(this.opts.stateDir)) { mkdirp(path.dirname(this.opts.stateDir)); fs.mkdirSync(this.opts.stateDir, 0o700); }
+        if (k === null) { try { fs.unlinkSync(f); } catch (e) { /* none */ } } else {
+            try { fs.unlinkSync(tmp); } catch (e) { /* none */ }
+            const fd = fs.openSync(tmp, 'wx', 0o600);
+            try { fs.writeSync(fd, JSON.stringify({ key: k }) + '\n'); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+            fs.renameSync(tmp, f);
+        }
+    } catch (e) { this.log('gemini key: ' + e.message); return false; }
+    this.gkey = k;
+    this.summaryKept = {};   // (a failure with the old key is not kept for the new one)
+    this.log('gemini key ' + (k ? 'saved' : 'removed'));
+    this.emit({ ev: 'gemini', set: !!k });
+    return true;
+};
+// Gemini's text for a car screen: no markdown marks, bullets as "- ", at most SUMMARY_CHARS
+function plainSummary(t) {
+    return String(t).replace(/\r/g, '').split('\n').map((l) => l.replace(/^\s*#+\s*/, '').replace(/^\s*[*•]\s+/, '- ').replace(/\*\*|__|`/g, '').trimRight())
+        .join('\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, SUMMARY_CHARS);
+}
+Daemon.prototype.summary = async function (id) {
+    if (!ID_RE.test(String(id))) return this.emit({ ev: 'summary', id: String(id), error: 'bad id' });
+    const gk = this.geminiKey();
+    if (!gk) return this.emit({ ev: 'summary', id: id, error: 'nokey' });
+    const lang = LANG_NAMES[this.hl] || 'English', key = id + '/' + lang, c = this.summaryKept || (this.summaryKept = {});
+    const k = kept(c, key, SUMMARY_KEEP);
+    if (k) return this.emit({ ev: 'summary', id: id, text: k.text });
+    const busy = this.summaryBusy || (this.summaryBusy = {});
+    if (busy[key]) return undefined;   // its answer comes
+    busy[key] = true;
+    const prompt = 'Summarise this YouTube video for someone in a car, in ' + lang + '. First one sentence saying what it is about, '
+        + 'then 4 to 8 short points, each on its own line starting with "- ". Plain text only: no markdown, no emoji, no title.';
+    const body = { contents: [{ parts: [{ fileData: { fileUri: 'https://www.youtube.com/watch?v=' + id } }, { text: prompt }] }],
+        generationConfig: { maxOutputTokens: 4096, mediaResolution: 'MEDIA_RESOLUTION_LOW' } };
+    try {
+        const r = await this.opts.ytRequest('POST', this.opts.geminiUrl || GEMINI_URL, { 'x-goog-api-key': gk, 'User-Agent': 'jap-ridetube-d' }, body, SUMMARY_MS);
+        let j = null;
+        try { j = JSON.parse(r.body); } catch (e) { /* not JSON */ }
+        if (this.gkey !== gk) return undefined;   // the key changed meanwhile: that answer is not for it
+        if (r.status !== 200) {
+            const why = r.status === 429 ? 'quota' : (r.status === 400 && /API_KEY_INVALID|API key not valid/.test(r.body)) || r.status === 401 || r.status === 403 ? 'badkey' : 'failed';
+            this.log('summary: HTTP ' + r.status + ' (' + why + ')');
+            return this.emit({ ev: 'summary', id: id, error: why });
+        }
+        const parts = (((((j || {}).candidates || [])[0] || {}).content || {}).parts) || [];
+        const text = plainSummary(parts.filter((p) => p && !p.thought && typeof p.text === 'string').map((p) => p.text).join(''));
+        if (!text) { this.log('summary: empty answer'); return this.emit({ ev: 'summary', id: id, error: 'failed' }); }
+        this.log('summary: ' + text.length + ' chars');
+        keep(c, key, { text: text }, SUMMARY_KEEP);
+        return this.emit({ ev: 'summary', id: id, text: text });
+    } catch (e) {
+        this.log('summary: ' + String(e.message).replace(/AIza[0-9A-Za-z_-]+/g, '<key>'));
+        return this.emit({ ev: 'summary', id: id, error: e.noUid ? e.message : 'offline' });
+    } finally { delete busy[key]; }
 };
 // `remote` {on} -> remote{on, url, expires} (remote.js; on not a bool: only the state). WP9, 0.4.1
 Daemon.prototype.remote = function (on, lang) { return this.rc.set(on, lang); };

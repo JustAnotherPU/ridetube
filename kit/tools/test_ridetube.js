@@ -983,6 +983,73 @@ async function appFrames() {
         await until(() => lastLoop().on === false, 2000, 'off for what follows');
         console.log('ok   Repeat (overlay, menu): loop sent to the service, again on each hello; its loop is no autoplay; hidden for an older service');
 
+        // the side pane (service 0.5.9, caps comments + summary): Comments in the top bar opens it right of the video
+        // (the picture narrower, the controls closer, Repeat left to the menu); no key: the hint, comments asked;
+        // the knob scrolls it; Summary asks Gemini once a key is there; Remove key; podcast mode: no pane
+        speedH({ speedVehicleCentreOfGravity: 0 });   // (parked: the picture, so the pane)
+        d.send({ ev: 'hello', service: '0.5.9', caps: ['loop', 'comments', 'summary'] });
+        d.send({ ev: 'gemini', set: false });
+        d.send({ ev: 'state', state: 'playing', id: 'ZYXWVUTSRQP' }); d.send({ ev: 'time', elapsed: 1000, total: 200000 });
+        for (let k = 0; k < 10 && !frame().vrect; k++) { await sleep(300); await hu.loopFn(); }
+        disp.onPageFocus('ov:play'); await hu.loopFn();
+        const full = frame().vrect;
+        assert.ok(full, 'the picture (parked)');
+        assert.ok(at(/^ov:notes$/), 'Comments in the top bar: ' + disp.pageTargets.map((x) => x.key));
+        at(/^ov:notes$/).run();
+        const drawnUntil = async (fn, what) => { for (let k = 0; k < 20 && !fn(); k++) { await sleep(100); await hu.loopFn(); } assert.ok(fn(), what); };
+        await drawnUntil(() => d.cmds('comments').length, 'comments asked (no key: the Comments tab first)');
+        assert.deepStrictEqual(d.cmds('comments').slice(-1)[0], { cmd: 'comments', id: 'ZYXWVUTSRQP' });
+        assert.strictEqual(d.cmds('summary').length, 0, 'no key: Gemini never asked');
+        d.send({ ev: 'comments', id: 'ZYXWVUTSRQP', items: Array.from({ length: 12 }, (_, i) => ({ a: '@viewer' + i, t: 'Comment number ' + i + ' says something long enough to wrap onto a second line of the pane, maybe a third one too', l: i ? String(i) : '' })) });
+        await sleep(100); await drawn();
+        assert.ok(texts.indexOf('@viewer0') >= 0 && texts.indexOf('@viewer1  ·  1 likes') >= 0, 'the comments: ' + texts.join('|'));
+        assert.ok(texts.indexOf('@viewer11') < 0, 'the pane shows what fits');
+        assert.ok(!at(/^ov:repeat$/) && at(/^ov:pane$/) && at(/^ov:tab:summary$/) && at(/^ov:tab:comments$/) && at(/^ov:pclose$/), 'the pane\'s keys, no Repeat beside it: ' + disp.pageTargets.map((x) => x.key));
+        const v = frame().vrect;
+        assert.ok(v && v[0] + v[2] <= (1600 - 500) * disp.place.scale + 1 && v[2] < full[2], 'the picture left of the pane: ' + v + ' (was ' + full + ')');
+        const px = (k) => { const t = at(new RegExp('^' + k + '$')); return [t.x, t.x + t.w]; }, pane = at(/^ov:pane$/);
+        ['ov:close', 'ov:rw', 'ov:play', 'ov:ff', 'ov:q', 'ov:zoom'].forEach((k) => assert.ok(px(k)[1] <= pane.x, k + ' left of the pane'));
+        [['ov:close', 'ov:rw'], ['ov:rw', 'ov:play'], ['ov:play', 'ov:ff'], ['ov:ff', 'ov:q'], ['ov:q', 'ov:zoom']].forEach(([a1, b1]) => assert.ok(px(a1)[1] <= px(b1)[0], a1 + ' clear of ' + b1));
+        pane.turn(3); await sleep(50); await drawn();
+        assert.ok(texts.indexOf('@viewer0') < 0 && texts.some((x) => /^@viewer[1-9]/.test(x)), 'the knob scrolls it: ' + texts.join('|'));
+        for (let k = 0; k < 5; k++) { speedH({ speedVehicleCentreOfGravity: 0 }); await sleep(900); }   // (the speed signal stays fresh: parked)
+        await drawn();
+        assert.ok(at(/^ov:pane$/), 'the pane stays past the overlay\'s 4 s');
+        at(/^ov:tab:summary$/).run(); await sleep(50); await drawn();
+        assert.ok(texts.some((x) => /aistudio\.google\.com/.test(x)), 'no key: where to get one: ' + texts.join('|'));
+        assert.strictEqual(d.cmds('summary').length, 0);
+        d.send({ ev: 'gemini', set: true });
+        await drawnUntil(() => d.cmds('summary').length, 'a key came: Gemini asked');
+        await sleep(300); await drawn();   // (a frame redraws at most every 250 ms when nothing changed)
+        assert.ok(texts.indexOf('Gemini is watching the video...') >= 0, texts.join('|'));
+        d.send({ ev: 'summary', id: 'ZYXWVUTSRQP', text: 'A test video.\n- first point\n- second point' });
+        await sleep(100); await drawn();
+        assert.ok(texts.indexOf('A test video.') >= 0 && texts.indexOf('•  first point') >= 0, 'the summary: ' + texts.join('|'));
+        d.send({ ev: 'summary', id: 'OTHERVIDEO1', text: 'late' });
+        await sleep(50); await drawn();
+        assert.ok(texts.indexOf('late') < 0, 'another video\'s late answer is not shown');
+        at(/^ov:pkey$/).run();
+        await until(() => d.cmds('gemini_key').length, 2000, 'Remove key');
+        assert.deepStrictEqual(d.cmds('gemini_key').slice(-1)[0], { cmd: 'gemini_key', key: null });
+        d.send({ ev: 'summary', id: 'ZYXWVUTSRQP', error: 'quota' });   // (an error stays: no ask again by itself)
+        const s0 = d.cmds('summary').length;
+        await sleep(300); await hu.loopFn(); await hu.loopFn();
+        assert.strictEqual(d.cmds('summary').length, s0, 'an error is not asked again by itself');
+        at(/^ov:pane$/).run();
+        await until(() => d.cmds('summary').length > s0, 2000, 'a tap on the error asks again');
+        speedH({ speedVehicleCentreOfGravity: 50 * 64 });
+        await sleep(300); await hu.loopFn();
+        assert.ok(!at(/^ov:pane$/) && !at(/^ov:notes$/), 'driving (podcast mode): no pane, no button: ' + disp.pageTargets.map((x) => x.key));
+        speedH({ speedVehicleCentreOfGravity: 0 });
+        await sleep(300); await hu.loopFn();
+        assert.ok(at(/^ov:pane$/), 'parked again: the pane back');
+        at(/^ov:pclose$/).run(); await sleep(50); await hu.loopFn();
+        assert.ok(!at(/^ov:pane$/) && at(/^ov:repeat$/), 'closed: the full picture, Repeat back');
+        d.send({ ev: 'hello', service: '0.5.8', caps: ['loop'] });
+        await sleep(100); await hu.loopFn();
+        assert.ok(!at(/^ov:notes$/), 'an older service: no Comments');
+        console.log('ok   side pane: comments and Gemini\'s summary right of the video, scrolled by the knob, Remove key, never in podcast mode');
+
         // Playlists: a playlist plays on past its grid's row of four; members-only videos left out (the setting's default)
         hu.handlers.BTN_PL();
         await until(() => d.cmds('playlists').length, 2000, 'Playlists asked');

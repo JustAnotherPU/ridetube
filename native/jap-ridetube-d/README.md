@@ -193,6 +193,9 @@ App → daemon (every `case` of `onLine` in `ytd.js`, no more, no fewer: `test_y
 | `{"cmd":"send_logs","app":"0.4.0"}` | the recent log and the health check's lines, redacted, to the log relay (below, "Log reports") → `logs_sent` or `logs_error`; a second one while one is on its way is ignored |
 | `{"cmd":"health"}` | 0.4.0, cap `health`: → one `{"ev":"health","key","ok","text"}` per check as each one ends, then `{"ev":"health","done":true}`, all within about 8 s. The 12 keys: `service`, `node`, `node22`, `python`, `ytdlp`, `uid`, `lease`, `dns`, `tls`, `free`, `audio`, `socket` (`ytdlp`, `dns` and `tls` from `ytfetch.py check --json`, run as the fetch uid). Every key is answered; a check that could not run says `not checked: <why>`. `text` is one short line with no address (IP, MAC), video id or title |
 | `{"cmd":"related","id":".."}` | 0.4.0, cap `related`: → `{"ev":"related","id","items":[item]}` (the TVHTML5 watch-next tiles, the video itself left out, ≤ 100; kept 10 min per video and language) or `{"ev":"related","id","error"}` (`bad id`, `related offline`) |
+| `{"cmd":"comments","id":".."}` | 0.5.9, cap `comments`: → `{"ev":"comments","id","items":[{"a":author,"t":text,"l":likes}]}` (the watch page's top comments as the WEB client reads them, anonymous, in hello's language; ≤ 40, ≤ 600 characters each; kept 10 min) or `{"ev":"comments","id","error"}` (`bad id`, `comments offline`). Only the count is logged |
+| `{"cmd":"summary","id":".."}` | 0.5.9, cap `summary`: Gemini (`gemini-flash-latest`) watches the video's YouTube link and sums it up in hello's language → `{"ev":"summary","id","text"}` (plain text, "- " points, ≤ 4000 characters; kept 1 h) or `{"ev":"summary","id","error"}` (`nokey`, `badkey`, `quota`, `failed`, `offline`, `bad id`). The user's own key (below); only lengths and HTTP statuses are logged |
+| `{"cmd":"gemini_key","key":null}` | 0.5.9, cap `summary`: the app's Remove key: `state/gemini.json` deleted → `{"ev":"gemini","set":false}`. Only `null`: a key is set from the phone page, never through this socket |
 | `{"cmd":"ytdlp","auto":bool}` | 0.4.1, cap `ytdlp` (WP6): `auto` optional (sets the self-update on or off, kept in `state/ytdlp.json`) → `{"ev":"ytdlp","auto","version","bundled","checking"}`, also after each look for a newer yt-dlp (above, "On the car, between releases"). `version`: the yt-dlp fetches use; `bundled`: `ytdlp.pyz`'s, known after the first look |
 | `{"cmd":"remote","on":bool,"lang"?}` | 0.4.1, cap `remote` (WP9): the phone remote on or off (below, "Phone remote"); `lang` the app's language for the phone page (`en fr nl de es it pt ru zh-CN`, anything else: `en`) → `{"ev":"remote","on","url","expires"}`: `url` `http://<hotspot address>:8471/#<token>` while on and the hotspot has an address, else null; `expires` the seconds left; `error` (with `on` false) when it could not be turned on. `on` not a bool: only that event. Off by default; off again after 1 hour with no phone action, when the app goes away, when its server stops and at exit |
 | `{"cmd":"library"}` | 0.5.0, cap `download`: → `library` (below) |
@@ -238,6 +241,12 @@ Daemon → app:
   Popular...), as `feed`.
 - `{"ev":"playlists",..}`, `{"ev":"playlist",..}`, `{"ev":"logs_sent",..}`, `{"ev":"logs_error",..}`: below.
 - 0.4.0 / 0.4.1, cap-gated: `{"ev":"health",..}`, `{"ev":"related",..}`, `{"ev":"ytdlp",..}` (shapes in the table).
+- 0.5.9, caps `comments` and `summary`: `{"ev":"comments",..}`, `{"ev":"summary",..}` (the table); `{"ev":"gemini","set":bool}`
+  after every `hello` and whenever the key is saved or removed: whether the service holds a Gemini API key. The key is the
+  user's own (free at aistudio.google.com/apikey), pasted on the phone remote's page: the page's child sends
+  `{"cmd":"gemini_key","key"}` on remote.sock, root checks its shape (`AIza` + 35) and keeps it in `state/gemini.json`
+  (root 0600). It goes to generativelanguage.googleapis.com in a header only, through the fetch uid and the Store's proxy
+  as every request; never to the app, a log line or a report.
 - 0.5.3, cap `proxy`: `{"ev":"proxy","mode":"store|off","store":bool}`, the answer to `proxy` and whenever a proxy is set or cleared in the Store (the table).
 - 0.4.1: `{"ev":"remote","on","url","expires"}` (above); `{"ev":"remote_do","do":"search|play","q"|"id"}`: a phone action
   the app carries out itself (the parked rule and the screen stay the app's): `q` a search (≤ 200 characters), `id` a

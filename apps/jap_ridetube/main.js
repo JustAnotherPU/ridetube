@@ -489,6 +489,15 @@ mgu.run({
             if (dir && !onCtl(a.ctls, x, y)) taps = { dir, t: now, x, y, n: 0, ctls: a.ctls };
         }
         if (ctx.onTouch) ctx.onTouch((phase, sx, sy) => {
+            // a finger moved on the side pane's text: it scrolls (a line every PANE_LINE px); not moved, a tap as before
+            const pb = paneBody;
+            if (phase === 1) paneDrag = pb && mode === 'player' && sx / pb.s >= pb.x0 && sy / pb.s >= pb.y0 && sy / pb.s < pb.y1 ? { sy, top: paneTop, moved: false } : null;
+            else if (paneDrag) {
+                const g = paneDrag;
+                if (phase === 3) paneDrag = null;
+                if (!g.moved && Math.abs(sy - g.sy) > 14) g.moved = true;
+                if (g.moved) { paneTop = g.top + Math.round((g.sy - sy) / (pb ? pb.s : 1) / PANE_LINE); wake(); return true; }
+            }
             if (phase === 1) {
                 scrub = null; tapHeld = false;
                 const b = seekBar, x = b ? sx / b.s : 0, y = b ? sy / b.s : 0;
@@ -703,6 +712,16 @@ mgu.run({
             wake(); changed();
         }
         setInterval(() => { try { batteryGuard(); } catch (e) { log.error('battery', e); } }, 1000);
+        // the side pane (caps comments, summary): Gemini's summary or the top comments right of the video, its own
+        // button in the player's top bar; shown only where the picture is (never in podcast mode). paneTop: the first
+        // line shown; paneBody: its text's place in the last frame (overlay px), paneDrag: a finger scrolling it
+        let paneOn = false, paneTab = null, paneTop = 0, paneBody = null, paneDrag = null;
+        const canPane = () => model.can('comments') || model.can('summary');
+        const paneShown = () => paneOn && mode === 'player' && !!model.id && canPane() && !noVideo();
+        function togglePane() {
+            paneOn = !paneOn; paneTop = 0;
+            if (paneOn && !paneTab) paneTab = model.gemini && model.can('summary') ? 'summary' : 'comments';
+        }
         let ovUntil = 0, qrUntil = 0, qrAt = 0;   // qrUntil: the On phone QR card shows until then; qrAt: the time it links to
         function wake() { ovUntil = Date.now() + OVERLAY_MS; dirty = true; kick(); }
         // the overlay's -10 s / +10 s (#18): a tap (finger or controller press) seeks 10 s; held SKIP_HOLD_MS the
@@ -729,7 +748,7 @@ mgu.run({
             wake();
         };
         // it stays while there is no moving picture to look at
-        const pinned = () => model.state !== 'playing' || !videoShown || noVideo() || !!askSeg() || !!scrub || !!model.resumedNow(Date.now());
+        const pinned = () => model.state !== 'playing' || !videoShown || noVideo() || !!askSeg() || !!scrub || !!model.resumedNow(Date.now()) || paneShown();
         const overlay = () => pinned() || Date.now() < ovUntil || Date.now() < qrUntil;
         // a tap beside the controls (no target): hides them
         if (ctx.onTap) ctx.onTap(() => { if (mode === 'player' && !pinned() && overlay()) { ovUntil = 0; dirty = true; } });
@@ -1380,10 +1399,11 @@ mgu.run({
          * the page's px (dx, dy). Hidden, the same keys cover the whole screen and only show it again (the
          * controller stays on its key, so a turn or a press wakes it; a tap anywhere too).
          */
-        const OVK = ['ov:back', 'ov:qr', 'ov:close', 'ov:repeat', 'ov:rw', 'ov:play', 'ov:ff', 'ov:q', 'ov:zoom', 'ov:bar'];
+        const OVK = ['ov:back', 'ov:notes', 'ov:qr', 'ov:close', 'ov:repeat', 'ov:rw', 'ov:play', 'ov:ff', 'ov:q', 'ov:zoom', 'ov:bar'];
         const ovKeys = () => {
-            const k = canRepeat() ? OVK : OVK.filter((x) => x !== 'ov:repeat');
-            return model.can('download') && model.id ? k.slice(0, 2).concat('ov:dl', k.slice(2)) : k;
+            const k = OVK.filter((x) => (x !== 'ov:repeat' || canRepeat()) && (x !== 'ov:notes' || (canPane() && model.id)));
+            const q = k.indexOf('ov:qr');
+            return model.can('download') && model.id ? k.slice(0, q).concat('ov:dl', k.slice(q)) : k;
         };
         // a play failed with no internet while downloads are on the car: where they are
         const offlineHint = () => (model.state === 'error' && model.errorOffline && model.downloaded().length ? translate('Downloaded videos still play - Library') : null);
@@ -1489,7 +1509,8 @@ mgu.run({
         }
         let removeArmed = null;   // {id, t}: the player's Downloaded pressed once (ov:dl)
         function drawFull(cv) {
-            const pl = cv.place, s = pl.scale, SW = pl.w / s, SH = pl.h / s, dx = pl.ox / s, dy = pl.oy / s;
+            const pl = cv.place, s = pl.scale, FW = pl.w / s, SH = pl.h / s, dx = pl.ox / s, dy = pl.oy / s;
+            let SW = FW;                                   // the video's part: all of it, or left of the side pane
             cv.chrome = null;              // no header or bar composed over it (display.js present)
             // read: the page stays placed as the browsing pages (reaching down), so oy, and the targets with it, hold
             void cv.extra;
@@ -1498,8 +1519,11 @@ mgu.run({
             cv.xf(1, 0, 0).fillRect(0, 0, pl.w, pl.h, '#000000');
             seekBar = null;                                // (set again where this frame draws the bar)
             const pod = model.active() && noVideo();   // driving: podcast mode (no picture, big controls, always shown)
+            const pane = !pod && paneShown();
+            if (pane) SW = FW - PANE_W;
+            paneBody = null;
             picArea = pod ? null : { SW, s, ctls };        // double taps: the video player only (podcast mode has its big buttons)
-            if (videoShown && !pod) cv.video(VID, ...vbox(0, 0, pl.w, pl.h), 0);
+            if (videoShown && !pod) cv.video(VID, ...vbox(0, 0, pane ? Math.round(SW * s) : pl.w, pl.h), 0);
             if (!overlay() && !pod) {
                 cv.xf(); ovKeys().forEach((k) => tg(0, 0, SW, SH, wake, k, 0, k === 'ov:bar' ? turnSeek : undefined));
                 picArea.ctls = [];                         // (hidden: those keys only wake it, no control under a tap)
@@ -1542,6 +1566,18 @@ mgu.run({
                 cv.text(label, dlx - 42, by + 9, 24, sv && sv.error ? '#ff8a80' : '#ffffff', Object.assign({}, LIT, { align: 'right' }));
                 tright = dlx - 42 - lw - 24;
             }
+            // left of them, Comments: the side pane (Gemini's summary and the top comments), pink while open
+            if (model.id && canPane()) {
+                const base = model.can('download') ? tright : SW - 150 - 42 - cv.textWidth(translate('On phone'), 24, LIT) - 24, nx = base - 30;
+                ctl('ov:notes', nx, by, 30, togglePane, (c) => {
+                    const k = pane && c === '#ffffff' ? C.red : c;
+                    cv.strokeRoundRect(nx - 15, by - 14, 30, 22, 6, 3, k);
+                    cv.polyline([[nx - 6, by + 8], [nx - 9, by + 16], [nx + 2, by + 8]], 3, k);
+                });
+                const nt = translate('Comments');
+                cv.text(nt, nx - 42, by + 9, 24, pane ? C.red : '#ffffff', Object.assign({}, LIT, { align: 'right' }));
+                tright = nx - 42 - cv.textWidth(nt, 24, LIT) - 24;
+            }
             if (model.title) cv.text(fit(cv, model.title, 30, Math.min(SW - LX - 160, tright - LX - 96), LITB), LX + 96, by - 4, 30, '#ffffff', LITB);
             if (ch) cv.text(fit(cv, ch, 22, Math.min(SW - LX - 300, tright - LX - 96), LIT), LX + 96, by + 30, 22, '#cccccc', LIT);
             // top right, On phone: a QR code of the video's public link at this second
@@ -1567,12 +1603,12 @@ mgu.run({
             }
             // middle left, Close: the video ends and the list shows again (mirrors Quality / Zoom on the right)
             if (act) {
-                const kx = LX + 150;
+                const kx = LX + (pane ? 100 : 150);
                 ctl('ov:close', kx, cy, 42, closeVideo, (c) => xGlyph(cv, kx, cy, 15, c));
                 cv.text(translate('Close'), kx, cy + 76, 22, '#dddddd', { literal: true, align: 'center' });
             }
             // beside it, Repeat (pink while on): the video plays again from the start when it ends
-            if (model.id && live && canRepeat()) {
+            if (model.id && live && canRepeat() && !pane) {   // (beside the pane: in the menu only)
                 const rx = LX + 330, on = repeatOn();
                 ctl('ov:repeat', rx, cy, 42, toggleRepeat, (c) => repeatGlyph(cv, rx, cy, on && c === '#ffffff' ? C.red : c));
                 cv.text(translate(on ? 'Repeat on' : 'Repeat'), rx, cy + 76, 22, on ? C.red : '#dddddd', { literal: true, align: 'center' });
@@ -1608,14 +1644,14 @@ mgu.run({
                     cv.quad([[x - 1 * dir, cy - 29], [x + 9 * dir, cy - 21], [x - 1 * dir, cy - 13], [x - 1 * dir, cy - 29]], c);
                     cv.text('10', x, cy + 7, 18, c, { literal: true, font: 'bold', align: 'center' });
                 }, skipBtn(dir));
-                skip('ov:rw', cx - 210, -1);
+                skip('ov:rw', cx - (pane ? 180 : 210), -1);
                 ctl('ov:play', cx, cy, 58, () => model.toggle(), (c) => {
                     if (model.state === 'paused') tri(cv, cx + 5, cy, 46, c);
                     else { cv.roundRect(cx - 17, cy - 22, 12, 44, 3, c); cv.roundRect(cx + 5, cy - 22, 12, 44, 3, c); }
                 });
-                skip('ov:ff', cx + 210, 1);
+                skip('ov:ff', cx + (pane ? 180 : 210), 1);
                 // right: Video quality (a press takes the next one; the video starts again there) and zoom (fill crops)
-                const qv = String(settings.get('quality') || 'auto'), fl = settings.get('fill') !== false, qx = SW - 330, zx = SW - 150;
+                const qv = String(settings.get('quality') || 'auto'), fl = settings.get('fill') !== false, qx = SW - (pane ? 260 : 330), zx = SW - (pane ? 110 : 150);
                 ctl('ov:q', qx, cy, 42, () => { const q = QUALITIES[(QUALITIES.indexOf(qv) + 1) % QUALITIES.length]; settings.set('quality', q); model.quality(q); },
                     (c) => cv.text(qv === 'auto' ? translate('Auto') : qv + 'p', qx, cy + 8, 22, c, { literal: true, font: 'bold', align: 'center' }));
                 cv.text(translate('Quality'), qx, cy + 76, 22, '#dddddd', { literal: true, align: 'center' });
@@ -1674,8 +1710,94 @@ mgu.run({
                 cv.roundRect(hx, hy, tw, 64, 32, '#000000b0');
                 cv.text(t, hx + tw / 2, hy + 44, 34, '#ffffff', { literal: true, font: 'bold', align: 'center' });
             }
+            if (pane) drawPane(cv, SW, FW - SW, SH, tg, run, s);
             if (barT) barT();
             hmiIcons(cv);
+        }
+        // the side pane at x0, w wide: its tabs (Summary, Comments: the caps the service has), a close button, then the
+        // text from paneTop; the knob turned on it or a finger moving it scrolls it, a tap on an error asks again
+        const PANE_W = 500, PANE_LINE = 34;   // (of the 1600 the overlay has: the controls close up beside it)
+        let paneMemo = { k: null, lines: [] };
+        function drawPane(cv, x0, w, SH, tg, run, s) {
+            const tabs = [['summary', 'Summary'], ['comments', 'Comments']].filter((t) => model.can(t[0]));
+            if (!tabs.some((t) => t[0] === paneTab)) paneTab = tabs[0][0];
+            const id = model.id, wantSum = paneTab === 'summary' && model.gemini;
+            if (paneTab === 'comments' || wantSum) model.loadNotes(id, paneTab);
+            cv.fillRect(x0, 0, w, SH, '#0f0f0ff4');
+            let tx = x0 + 24;
+            tabs.forEach(([k, label]) => {
+                const t = translate(label), tw = cv.textWidth(t, 24, LITB) + 48, on = paneTab === k, f = focusKey === 'ov:tab:' + k;
+                cv.roundRect(tx, 24, tw, 52, 26, f ? '#3ea6ff' : on ? '#f1f1f1' : C.ph);
+                cv.text(t, tx + tw / 2, 59, 24, on && !f ? '#0f0f0f' : '#ffffff', { literal: true, font: 'bold', align: 'center' });
+                tg(tx, 18, tw, 64, run(() => { if (paneTab !== k) { paneTab = k; paneTop = 0; } }), 'ov:tab:' + k, 26);
+                tx += tw + 12;
+            });
+            const kx = x0 + w - 50, kf = focusKey === 'ov:pclose';
+            cv.circle(kx, 50, 26, kf ? '#ffffff' : C.ph);
+            xGlyph(cv, kx, 50, 11, kf ? '#0f0f0f' : '#ffffff');
+            tg(kx - 32, 18, 64, 64, run(togglePane), 'ov:pclose', 32);
+            // Remove key, under the summary (a key is the user's own: the car forgets it)
+            const keyBtn = paneTab === 'summary' && model.gemini, y0 = 100, y1 = SH - (keyBtn ? 90 : 16);
+            if (keyBtn) {
+                const t = translate('Remove key'), bw = cv.textWidth(t, 22, LITB) + 44, bx = x0 + 24, f = focusKey === 'ov:pkey';
+                cv.roundRect(bx, SH - 74, bw, 48, 24, f ? '#3ea6ff' : C.ph);
+                cv.text(t, bx + bw / 2, SH - 42, 22, '#ffffff', { literal: true, font: 'bold', align: 'center' });
+                tg(bx, SH - 80, bw, 60, run(() => model.removeGeminiKey()), 'ov:pkey', 24);
+            }
+            const lines = paneLines(cv, w - 60);
+            let room = y1 - y0, last = lines.length;   // the last first line that still fills the pane
+            while (last > 0 && room - lines[last - 1].h >= 0) room -= lines[--last].h;
+            paneTop = Math.max(0, Math.min(paneTop, last));
+            let y = y0;
+            for (let i = paneTop; i < lines.length && y + lines[i].h <= y1; i++) {
+                const l = lines[i];
+                if (l.t) cv.text(l.t, x0 + 24 + (l.ind || 0), y + l.size + 4, l.size, l.c, l.b ? LITB : LIT);
+                y += l.h;
+            }
+            if (last > 0) {   // where it is: a thin bar on the right
+                const th = y1 - y0, kh = Math.max(40, th * (lines.length - last) / lines.length);
+                cv.roundRect(x0 + w - 10, y0 + (th - kh) * paneTop / last, 4, kh, 2, '#ffffff55');
+            }
+            const st = model.notes && model.notes.id === id ? model.notes[paneTab] : null;
+            const retry = st && st.error && !(paneTab === 'summary' && st.error === 'nokey');
+            tg(x0, y0, w, y1 - y0, run(() => { if (retry) model.loadNotes(id, paneTab, true); }), 'ov:pane', 0, (d) => { paneTop += d * 3; wake(); });
+            paneBody = { x0, y0, y1, s };
+        }
+        // the pane's text as lines {t, size, c (colour), b (bold), ind (indent), h (height)}, wrapped to maxW; kept
+        // while nothing it shows changed (paragraph() measures every word)
+        const SUM_ERR = { badkey: 'Gemini refused the key: paste a new one on the Phone remote page', quota: 'The Gemini key has no free quota left for now: try again later',
+            failed: 'Gemini could not sum up this video - tap to try again', offline: 'No connection - tap to try again' };
+        function paneLines(cv, maxW) {
+            const n = model.notes && model.notes.id === model.id ? model.notes : null, st = n ? n[paneTab] : null;
+            const key = [paneTab, model.id, model.gemini, maxW, !!st, st && st.loading, st && st.error, st && st.items.length, st && st.text.length].join('|');
+            if (paneMemo.k === key) return paneMemo.lines;
+            const out = [], gap = (h) => out.push({ t: '', h: h || 14 });
+            const para = (text, size, c, o) => paragraph(cv, text, size, maxW - ((o && o.ind) || 0)).forEach((t) => out.push(Object.assign({ t: fit(cv, t, size, maxW, LIT), size, c, h: Math.round(size * 1.4) }, o || {})));
+            const say = (k) => para(translate(k), 24, C.dim);
+            if (paneTab === 'summary') {
+                para(translate('Summary by Gemini'), 22, C.dim, { b: true }); gap(8);
+                if (!model.gemini) say('Get a free Gemini API key at aistudio.google.com/apikey, then paste it on the Phone remote page (in the menu). Gemini then sums up each video here.');
+                else if (!st || st.loading) say('Gemini is watching the video...');
+                else if (st.error) say(SUM_ERR[st.error] || SUM_ERR.failed);
+                else st.text.split('\n').forEach((l) => {
+                    if (!l.trim()) return gap();
+                    const b = /^\s*- /.test(l);
+                    if (!b) return para(l, 26, '#ffffff');
+                    const ls = paragraph(cv, l.replace(/^\s*- /, ''), 24, maxW - 28);
+                    return ls.forEach((t, i) => out.push({ t: (i ? '' : '•  ') + fit(cv, t, 24, maxW - 28, LIT), ind: i ? 28 : 0, size: 24, c: C.text, h: 34 }));
+                });
+            } else if (!st || st.loading) say('Loading comments...');
+            else if (st.error) say('The comments could not be loaded - tap to try again');
+            else if (!st.items.length) say('No comments');
+            else st.items.forEach((x, k) => {
+                if (k) gap(18);
+                out.push({ t: fit(cv, x.a + (x.l && x.l !== '0' ? '  ·  ' + message('{count} likes', { count: x.l }) : ''), 22, maxW, LIT), size: 22, c: C.dim, b: true, h: 32 });
+                const ls = [];
+                x.t.split('\n').forEach((p) => { if (p.trim()) paragraph(cv, p, 24, maxW).forEach((t) => ls.push(t)); });
+                ls.slice(0, 10).forEach((t, i) => out.push({ t: fit(cv, i === 9 && ls.length > 10 ? t + ' …' : t, 24, maxW, LIT), size: 24, c: '#ffffff', h: 34 }));
+            });
+            paneMemo = { k: key, lines: out };
+            return out;
         }
         // the HMI's home and back arrow column: its taps stay the HMI's, but no black hole over the video;
         // the same two icons where the HMI has them (screen px), on the scrim
