@@ -589,7 +589,7 @@ mgu.run({
             if (seg) { sbJump(seg)(); return; }
             if (queue.length) { skipNext(stay); return; }
             const ex = live() && model.extras && model.extras.id === model.id ? model.extras : null;
-            const ch = ex ? ex.chapters.find((k) => k[0] > model.elapsed + 1000) : null;
+            const ch = ex && !ex.ask ? ex.chapters.find((k) => k[0] > model.elapsed + 1000) : null;   // (Ask's moments are highlights: Next stays the next video)
             if (ch) { model.skip(ch[0] - model.elapsed); return; }
             skipNext(stay, true);
         }
@@ -1938,9 +1938,13 @@ mgu.run({
             else cm.items.forEach((x, n) => {   // a card each; a tap on one with replies opens them under it (again: closes them)
                 const rs = model.replies, open = !!x.i && !!rs && rs.id === id && rs.c === x.i;
                 if (open) anchor = out.length;   // (opened: it goes to the top, its replies under it in view)
-                card(x, 'ov:cm:' + n, 0, x.i && x.r && x.r !== '0' ? () => model.openReplies(x.i) : null);
+                const g = card(x, 'ov:cm:' + n, 0, x.i && x.r && x.r !== '0' ? () => model.openReplies(x.i) : null);
                 if (!open) return;
-                if (rs.loading || rs.error) { para(translate(rs.loading ? 'Loading replies...' : 'The replies could not be loaded - tap to try again'), 22, C.dim, { ind: 56 }); gap(12); }
+                if (rs.loading || rs.error) {   // in its card: a tap there asks again (none: closes)
+                    out.pop();
+                    para(translate(rs.loading ? 'Loading replies...' : rs.error === 'none' ? 'No replies' : 'The replies could not be loaded - tap to try again'), 22, C.dim, { ind: 56, g });
+                    out.push({ t: '', h: 10, g }); gap(12);
+                }
                 else rs.items.forEach((y, k) => card(y, 'ov:rp:' + n + ':' + k, 40, () => model.openReplies(x.i)));
             });
             // a comment (or a reply, ind px in): the author's picture or initial, name and when, the text, likes (replies)
@@ -1957,6 +1961,7 @@ mgu.run({
                 const likes = x.l && x.l !== '0' ? message('{count} likes', { count: x.l }) : '', reps = !ind && x.r && x.r !== '0' ? message('{count} replies', { count: x.r }) : '';
                 if (likes || reps) out.push({ t: likes, rep: reps, size: 20, c: C.dim, ind: IN, h: 36, g });
                 out.push({ t: '', h: 10, g }); gap(12);
+                return g;
             }
             paneMemo = { k: key, lines: out, anchor };
             return out;
@@ -1982,7 +1987,7 @@ mgu.run({
             if (!focusKey || !cv.own || !ctx.focus) return;
             const ks = cv.targets.map((x) => x.key), ask = fresh && /^(risk|logs|clock)$/.test(mode) && ks.indexOf(SAFE[mode]) >= 0;
             if (!ks.length || (ks.indexOf(focusKey) >= 0 && !ask)) return;
-            const k = [/^ov:(chip|seek|vid|t|cm|rp):|^ov:pkey$/.test(focusKey) && 'ov:pane', SAFE[mode], backKey[mode]].find((x) => x && ks.indexOf(x) >= 0)
+            const k = [/^ov:(chip|seek|vid|t|cm|rp|sort):|^ov:pkey$/.test(focusKey) && 'ov:pane', SAFE[mode], backKey[mode]].find((x) => x && ks.indexOf(x) >= 0)
                 || ks.find((x) => !/^rail:|:[<>]$|^risk:ok$|^logs:send$/.test(x)) || (ks.indexOf('rail:' + railSel()) >= 0 ? 'rail:' + railSel() : ks[0]);
             focusKey = k;
             setImmediate(() => ctx.focus(k));

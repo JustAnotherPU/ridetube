@@ -177,7 +177,7 @@ class Model {
     setConnected(on) {
         this.connected = on;
         if (on) { this.send(Object.assign({ cmd: 'hello' }, this.hi)); this.send({ cmd: 'status' }); this.send({ cmd: 'auth_status' }); this.send({ cmd: 'positions' }); this.videoOn = null; this._video(); } else {
-            this.caps = []; this.clock = null; this.library = []; this.notes = null; this.ask = null; this.replies = null; this.avPending.clear();
+            this.caps = []; this.clock = null; this.library = []; this.notes = null; this.ask = null; this.replies = null; this.avPending.clear(); this.moments = null;
             this.searching = false; this.state = 'idle'; this.pending.clear();
             this.auth = { state: 'unknown', code: null, url: null, msg: null };
             Object.keys(this.feeds).forEach((w) => { this.feeds[w].loading = false; });
@@ -298,7 +298,7 @@ class Model {
             if (typeof m.elapsed === 'number') this.elapsed = m.elapsed;
             if (typeof m.total === 'number') this.total = m.total;
             this._resumeTick(Date.now());
-            if (this.elapsed >= MOMENTS_AFTER_MS) this.loadMoments();
+            if (this.state === 'playing' && this.elapsed >= MOMENTS_AFTER_MS) this.loadMoments();   // (not a late tick of the last video)
         } else if (m.ev === 'proxy') {
             if (this.onStoreProxy) this.onStoreProxy(m.store === true);   // whether the Store has a proxy (the switch follows it)
         } else if (m.ev === 'ytdlp') {
@@ -577,7 +577,7 @@ class Model {
         const n = this.notes;
         if (!n || !n.comments || !c || !n.comments.items.some((x) => x.i === c && x.r && x.r !== '0')) return false;
         const was = this.replies;
-        if (was && was.id === n.id && was.c === c && !was.error) { this.replies = null; this._changed(); return true; }   // (a failed one: asked again)
+        if (was && was.id === n.id && was.c === c && (!was.error || was.error === 'none')) { this.replies = null; this._changed(); return true; }   // (a failed one: asked again)
         const r = this.replies = { id: n.id, c, loading: true, error: null, items: [] };
         this._changed();
         if (this.send({ cmd: 'replies', id: n.id, c, sort: this.csort })) return true;
@@ -609,11 +609,11 @@ class Model {
         if (m.w !== 64 || m.h !== 64 || buf.length !== 64 * 64 * 4 || !this._avShown(m.u)) return;
         this.avatars[m.u] = { w: 64, h: 64, buf };
     }
-    /** the playing video's Ask moments (cap ask, signed in), asked once per video when it has no chapters */
+    /** the playing video's Ask moments (cap ask, signed in), asked once per video when its extras say it has no chapters */
     loadMoments() {
         const id = this.id, x = this.extras;
         if (!this.can('ask') || this.auth.state !== 'signed_in' || !isVid(id) || (this.moments && this.moments.id === id)) return false;
-        if (x && x.id === id && x.chapters.length) return false;
+        if (!x || x.id !== id || x.chapters.length) return false;   // (no extras yet, e.g. an app restarted mid-play: unknown)
         this.moments = { id, items: [] };
         return this.send({ cmd: 'moments', id });
     }
@@ -629,7 +629,7 @@ class Model {
         const mo = this.moments;
         if (!mo || !mo.items.length || mo.id !== this.id) return;
         if (!this.extras || this.extras.id !== mo.id) this.extras = { id: mo.id, chapters: [], segments: [] };
-        if (!this.extras.chapters.length) this.extras.chapters = mo.items.map((k) => [k.ms, k.text]);
+        if (!this.extras.chapters.length) { this.extras.chapters = mo.items.map((k) => [k.ms, k.text]); this.extras.ask = true; }   // (ask: highlights, not a partition: no Next to them)
     }
     ev_summary(m) {
         const c = this._note('summary', m);

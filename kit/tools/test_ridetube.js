@@ -1174,7 +1174,11 @@ async function appFrames() {
         d.send({ ev: 'state', state: 'playing', id: 'MOMENTSVID1' }); d.send({ ev: 'time', elapsed: 5000, total: 600000 });
         await sleep(100); await hu.loopFn();
         assert.strictEqual(d.cmds('moments').length, 0, 'chapters of its own, or under 30 s: none asked');
-        d.send({ ev: 'time', elapsed: 31000, total: 600000 }); d.send({ ev: 'time', elapsed: 32000, total: 600000 });
+        d.send({ ev: 'time', elapsed: 31000, total: 600000 });
+        await sleep(100); await hu.loopFn();
+        assert.strictEqual(d.cmds('moments').length, 0, 'its extras not in yet (chapters unknown): none asked');
+        d.send({ ev: 'extras', id: 'MOMENTSVID1', chapters: [], segments: [] });
+        d.send({ ev: 'time', elapsed: 31500, total: 600000 }); d.send({ ev: 'time', elapsed: 32000, total: 600000 });
         await until(() => d.cmds('moments').length, 2000, 'asked after 30 s');
         await sleep(100);
         assert.deepStrictEqual(d.cmds('moments'), [{ cmd: 'moments', id: 'MOMENTSVID1' }], 'once');
@@ -1182,6 +1186,9 @@ async function appFrames() {
         d.send({ ev: 'time', elapsed: 40000, total: 600000 });
         disp.onPageFocus('ov:play');
         await drawnUntil(() => texts.some((x) => x.indexOf('The first moment') >= 0) || (texts.length = 0, false), 'the moment playing shown as its chapter');
+        rockerH({ operationPushButtonAudioAutomaticTuningSteeringWheel: 2 }); rockerH({ operationPushButtonAudioAutomaticTuningSteeringWheel: 0 });
+        await sleep(80); await hu.loopFn();
+        assert.ok(!d.cmds('seek').some((x) => x.ms === 300000), 'wheel next: not to the next Ask moment (highlights, not chapters)');
         d.send({ ev: 'extras', id: 'MOMENTSVID1', chapters: [], segments: [[50000, 60000, 'sponsor']] });
         d.send({ ev: 'time', elapsed: 41000, total: 600000 });
         await drawnUntil(() => texts.some((x) => x.indexOf('The first moment') >= 0) || (texts.length = 0, false), 'extras with no chapters: the moments stay');

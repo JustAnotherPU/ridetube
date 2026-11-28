@@ -2939,12 +2939,14 @@ async function main() {
         c.send({ cmd: 'avatar', u: AV });
         await c.waitFor((x) => x.ev === 'avatar');
         assert.strictEqual(asked.length, 1, 'kept on disk');
-        for (const u of ['http://yt3.ggpht.com/x', 'https://evil.example/x', 'https://yt3.ggpht.com.evil.example/x', 'https://yt3.ggpht.com/a b', 7]) {
-            c.clear();
-            c.send({ cmd: 'avatar', u: u });
-            assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'error'), { ev: 'error', cmd: 'avatar', msg: 'bad avatar' }, String(u));
-        }
+        logs.length = 0; c.clear();
+        for (const u of ['http://yt3.ggpht.com/x', 'https://evil.example/x', 'https://yt3.ggpht.com.evil.example/x', 'https://yt3.ggpht.com/a b', 'https://user@yt3.ggpht.com/x', 7]) c.send({ cmd: 'avatar', u: u });
+        await waitUntil(() => logs.filter((m) => m === 'avatar: not a YouTube picture').length === 6);
         assert.strictEqual(asked.length, 1, 'never fetched');
+        assert.ok(!c.evs.some((x) => x.ev === 'error' || x.ev === 'avatar'), 'no answer: ' + JSON.stringify(c.evs));
+        c.clear();
+        c.send({ cmd: 'replies', id: id, c: 'constructor' });
+        assert.strictEqual((await c.waitFor((x) => x.ev === 'replies')).error, 'none', 'an id named like an object\'s own key: none');
         d.thumbFetch = tf; yt.next = null; d.commentsKept = {};
     });
 

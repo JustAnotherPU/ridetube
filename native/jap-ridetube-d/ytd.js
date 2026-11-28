@@ -2019,7 +2019,7 @@ Daemon.prototype.onLine = function (line) {
     switch (m.cmd) {
     case 'prefetch': return this.prefetch(m.id);
     case 'positions': return this.sendPositions();
-    case 'status': this.sendState(); if (this.total) this.emit({ ev: 'time', elapsed: this.elapsed, total: this.total }); return undefined;
+    case 'status': this.sendState(); if (this.total) this.emit({ ev: 'time', elapsed: this.elapsed, total: this.total }); this.sendExtras(); return undefined;   // (a restarted app: the playing video's chapters too)
     case 'ytdlp': return typeof m.auto === 'boolean' ? this.setYtdlpAuto(m.auto) : this.sendYtdlp();
     case 'search': return this.search(m.q);
     case 'thumb': return this.thumb(m.id);
@@ -2173,7 +2173,7 @@ function commentsSorts(j) {
 }
 // each thread's replies continuation in a comments answer, by its comment's id
 function commentReplies(j) {
-    const out = {};
+    const out = Object.create(null);   // (keyed by ids the answer gives)
     (function walk(o) {
         if (!o || typeof o !== 'object') return;
         const th = o.commentThreadRenderer;
@@ -2206,15 +2206,16 @@ Daemon.prototype.commentsFetch = async function (id, sort) {
     const r = await this.webNext({ videoId: id });
     if (r.status !== 200 || !r.j) throw new Error('next ' + r.status);
     const count = commentsCount(r.j), tok = commentsToken(r.j);
-    if (!tok) return { items: [], count: count, reps: {}, replies: {} };   // comments turned off, or none
+    if (!tok) return { items: [], count: count, reps: Object.create(null), replies: Object.create(null) };   // comments turned off, or none
     let r2 = await this.webNext({ continuation: tok });
     if (r2.status !== 200 || !r2.j) throw new Error('comments ' + r2.status);
     const nt = sort === 'new' && commentsSorts(r2.j)[1];
+    if (sort === 'new' && !nt) this.log('comments: no newest order, the top ones');
     if (nt) {
         r2 = await this.webNext({ continuation: nt });
         if (r2.status !== 200 || !r2.j) throw new Error('comments ' + r2.status);
     }
-    return { items: commentItems(r2.j), count: count, reps: commentReplies(r2.j), replies: {} };
+    return { items: commentItems(r2.j), count: count, reps: commentReplies(r2.j), replies: Object.create(null) };
 };
 const commentsSort = (s) => (s === 'new' ? 'new' : 'top');
 Daemon.prototype.commentsKey = function (id, sort) { return id + '/' + (this.hl || '') + '/' + (this.gl || '') + '/' + sort; };
@@ -2258,10 +2259,11 @@ Daemon.prototype.replies = async function (id, cid, sort) {
     }
 };
 // `avatar` {u} -> avatar{u, w: 64, h: 64, rgba} (a comment's `p`: thumb.js --avatar, as the fetch uid, kept in
-// avatars/, the newest AVATARS_MAX) or nothing (the app keeps the initial). Only YouTube's image hosts (AVATAR_RE)
+// avatars/, the newest AVATARS_MAX) or nothing (the app keeps the initial). Only YouTube's image hosts (AVATAR_RE):
+// another URL is logged and dropped (no error event: the app would show it as a playback error)
 const AVATAR_PX = 64, AVATAR_BYTES = AVATAR_PX * AVATAR_PX * 4, AVATARS_MAX = 300;
 Daemon.prototype.avatar = async function (u) {
-    if (typeof u !== 'string' || !AVATAR_RE.test(u)) return this.emit({ ev: 'error', cmd: 'avatar', msg: 'bad avatar' });
+    if (typeof u !== 'string' || !AVATAR_RE.test(u)) { this.log('avatar: not a YouTube picture'); return undefined; }
     const dir = path.join(this.opts.cacheDir, 'avatars'), f = path.join(dir, crypto.createHash('sha256').update(u).digest('hex').slice(0, 32) + '.rgba');
     let data = null;
     try { data = fs.readFileSync(f); if (data.length !== AVATAR_BYTES) data = null; } catch (e) { /* not kept */ }
@@ -2619,7 +2621,7 @@ Daemon.prototype.saved = function () {
 Daemon.prototype.libraryItems = function () {
     return this.saved().map((m) => {
         // (the one downloading: not ready until its fetcher is gone, which names it from its meta.json)
-        const ready = !(this.dl && this.dl.id === m.id) && isReady(path.join(this.opts.cacheDir, m.id));
+        const busy = this.dl || this.dlStopping, ready = !(busy && busy.id === m.id) && isReady(path.join(this.opts.cacheDir, m.id));
         const o = { id: m.id, title: String(m.title || m.id), channel: String(m.channel || ''), duration_s: m.duration_s > 0 ? m.duration_s : null, ready: ready };
         if (m.auto) o.auto = true;
         if (!ready && m.failed) o.error = 'download failed';

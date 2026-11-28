@@ -67,7 +67,7 @@ function thumbRgba(jpeg, w, h) {
 // an avatar URL -> [host, path at 64 px] (its size suffix, "=s88-c-k-...", replaced), or null when not YouTube's
 function avatarWhere(u) {
     const m = AVATAR_RE.exec(String(u || ''));
-    return m ? [m[1], m[2].replace(/=s\d+[^/]*$/, '') + '=s' + AV + '-c-k-c0x00ffffff-no-rj'] : null;
+    return m ? [m[1], m[2].replace(/=[swh]\d+[^/]*$/, '') + '=s' + AV + '-c-k-c0x00ffffff-no-rj'] : null;
 }
 
 module.exports = { thumbRgba, uplinkLookup, avatarWhere };
