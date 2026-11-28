@@ -3059,6 +3059,15 @@ async function main() {
         c.send({ cmd: 'ask_chip', id: id, i: 0 });   // (the follow-ups replaced the chips: 0 is now "Who directed it?")
         await c.waitFor((x) => x.ev === 'ask_answer');
         assert.strictEqual(ytCalls('get_panel').pop().body.continuation, 'C-WHO', 'a follow-up');
+        let hold;
+        const slow = yt.panel;
+        yt.panel = (h, b) => new Promise((res) => { hold = () => res(slow(h, b)); });
+        c.clear();
+        c.send({ cmd: 'ask_chip', id: id, i: 0 });
+        await waitUntil(() => !!hold);
+        c.send({ cmd: 'ask_chip', id: id, i: 0 });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'ask_answer'), { ev: 'ask_answer', id: id, i: 0, error: 'busy' }, 'a second question while one runs: busy, never silence');
+        hold(); await c.waitFor((x) => x.ev === 'ask_answer' && !x.error); yt.panel = slow;
         c.clear();
         c.send({ cmd: 'ask_chip', id: id, i: 7 });
         assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'ask_answer'), { ev: 'ask_answer', id: id, error: 'stale' }, 'no such chip: the app asks again');

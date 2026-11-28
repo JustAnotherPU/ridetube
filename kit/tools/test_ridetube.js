@@ -988,7 +988,7 @@ async function appFrames() {
         // the knob scrolls it; Ask: YouTube's own on the account, else a Summarize question on the user's Gemini key
         // (asked only when tapped); Remove key; podcast mode: no pane
         speedH({ speedVehicleCentreOfGravity: 0 });   // (parked: the picture, so the pane)
-        d.send({ ev: 'hello', service: '0.5.9', caps: ['loop', 'comments', 'summary', 'ask'] });
+        d.send({ ev: 'hello', service: '0.5.9', caps: ['loop', 'comments', 'summary', 'ask', 'download'] });   // (download: the car's top bar, its fullest)
         d.send({ ev: 'gemini', set: false });
         d.send({ ev: 'auth', state: 'signed_out' });   // (no account, no key: the hint first)
         d.send({ ev: 'state', state: 'playing', id: 'ZYXWVUTSRQP' }); d.send({ ev: 'time', elapsed: 1000, total: 200000 });
@@ -1010,6 +1010,7 @@ async function appFrames() {
         const v = frame().vrect;
         assert.ok(v && v[0] + v[2] <= (1600 - 500) * disp.place.scale + 1 && v[2] < full[2], 'the picture left of the pane: ' + v + ' (was ' + full + ')');
         const px = (k) => { const t = at(new RegExp('^' + k + '$')); return [t.x, t.x + t.w]; }, pane = at(/^ov:pane$/);
+        assert.ok(at(/^ov:dl$/) && px('ov:back')[1] + 200 <= px('ov:ask')[0], 'the top bar beside the pane: Back, room for the title, then Ask: ' + px('ov:back') + ' ' + px('ov:ask'));
         ['ov:close', 'ov:rw', 'ov:play', 'ov:ff', 'ov:q', 'ov:zoom', 'ov:ask', 'ov:notes'].forEach((k) => assert.ok(px(k)[1] <= pane.x, k + ' left of the pane'));
         [['ov:close', 'ov:rw'], ['ov:rw', 'ov:play'], ['ov:play', 'ov:ff'], ['ov:ff', 'ov:q'], ['ov:q', 'ov:zoom'], ['ov:ask', 'ov:notes']].forEach(([a1, b1]) => assert.ok(px(a1)[1] <= px(b1)[0], a1 + ' clear of ' + b1));
         pane.turn(3); await sleep(50); await drawn();
@@ -1082,7 +1083,7 @@ async function appFrames() {
         d.send({ ev: 'ask_answer', id: 'SIGNEDIN001', i: 0, blocks: [{ text: 'Intro.' }, { text: 'Point one', ts: '0:42', ms: 42000 }, { videos: [{ id: 'RELATEDVID1', title: 'Related video', channel: 'Chan', duration_s: 65 }] }], chips: ['Follow up?'] });
         await sleep(300); await drawn();
         assert.ok(['Intro.', '0:42', 'Point one', 'Related video', 'Chan  ·  1:05', 'Follow up?'].every((t) => texts.indexOf(t) >= 0), 'the answer: ' + texts.join('|'));
-        at(/^ov:seek:42000$/).run();
+        at(/^ov:seek:\d+:42000$/).run();
         await until(() => d.cmds('seek').some((x) => x.ms === 42000), 2000, 'a moment tapped: there');
         at(/^ov:chip:0$/).run();
         await until(() => d.cmds('ask_chip').length > 1, 2000, 'a follow-up');
@@ -1093,14 +1094,39 @@ async function appFrames() {
         await sleep(300); await drawn();
         assert.ok(texts.indexOf('Point one') >= 0 && texts.indexOf('Again?') >= 0, 'the answers so far stay, the new questions under them: ' + texts.join('|'));
         const pv = d.cmds('play').length;
-        at(/^ov:vid:RELATEDVID1$/).run();
+        at(/^ov:vid:\d+:RELATEDVID1$/).run();
         await until(() => d.cmds('play').length > pv, 2000, 'a suggested video tapped: played');
         assert.strictEqual(d.cmds('play').slice(-1)[0].id, 'RELATEDVID1');
         d.send({ ev: 'state', state: 'playing', id: 'RELATEDVID1' });
         await drawnUntil(() => d.cmds('ask').some((x) => x.id === 'RELATEDVID1'), 'the new video\'s questions (free: YouTube\'s)');
+        // the controller alone: a question pressed keeps it on the pane (never Play); turning walks every moment, the
+        // ones below scrolled into view, to the follow-up question at the end
+        const turn = (n) => { const L = disp.ccuLast; disp._ccu({ frontRotaryEncoderOperation: ((L ? L.k : 0) + n) & 0xffff, frontRotaryEncoderPushButton: 0, frontRotaryEncoderDeflection: 0 }); };
+        d.send({ ev: 'ask', id: 'RELATEDVID1', title: 'T', note: '', foot: ['Ask ', 'Gemini'], chips: ['A?'] });
+        await sleep(300); await hu.loopFn();
+        disp.onPageFocus('ov:chip:0'); disp.focusKey = 'tgt:ov:chip:0';
+        at(/^ov:chip:0$/).run();
+        await until(() => d.cmds('ask_chip').some((x) => x.id === 'RELATEDVID1'), 2000, 'pressed');
+        await sleep(300); await hu.loopFn(); await hu.loopFn();
+        await sleep(50);
+        assert.strictEqual(disp.focusKey, 'tgt:ov:pane', 'its chip gone: the controller on the pane, not Play');
+        d.send({ ev: 'ask_answer', id: 'RELATEDVID1', i: 0, blocks: Array.from({ length: 10 }, (_, k) => ({ text: 'Moment ' + k + ' with a sentence long enough to take two lines of the pane', ts: '0:' + (10 + k), ms: (10 + k) * 1000 })), chips: ['Last?'] });
+        await sleep(300); await hu.loopFn();
+        assert.ok(!at(/^ov:chip:0$/) && !(at(/^ov:pane$/) || {}).turn, 'the follow-up below the fold; the pane leaves the knob to its places: ' + disp.pageTargets.map((x) => x.key));
+        disp.focusKey = 'tgt:ov:pclose';
+        const walked = [];
+        for (let k = 0; k < 20 && disp.focusKey !== 'tgt:ov:chip:0'; k++) { turn(1); walked.push(disp.focusKey); await sleep(30); await hu.loopFn(); }
+        assert.strictEqual(disp.focusKey, 'tgt:ov:chip:0', 'turned to the follow-up: ' + walked.join(' '));
+        assert.deepStrictEqual(walked.filter((x) => /seek/.test(x)).map((x) => x.split(':').pop()), Array.from({ length: 10 }, (_, k) => String((10 + k) * 1000)), 'every moment, in order');
+        await sleep(300); await drawn();
+        assert.ok(texts.indexOf('Last?') >= 0 && at(/^ov:chip:0$/), 'scrolled into view: ' + texts.join('|'));
+        assert.ok(walked.indexOf('tgt:ov:pane') < 0, 'never stuck on the pane on the way');
         d.send({ ev: 'ask', id: 'RELATEDVID1', error: 'noask' });
         await sleep(300); await drawn();
         assert.ok(texts.join(' ').indexOf('YouTube does not offer a summary for this video') >= 0, texts.join('|'));
+        d.send({ ev: 'auth', state: 'signed_in' });   // (said again, unchanged: the pane's Ask stays)
+        await sleep(300); await drawn();
+        assert.ok(texts.join(' ').indexOf('YouTube does not offer a summary for this video') >= 0 && d.cmds('ask').filter((x) => x.id === 'RELATEDVID1').length === 1, 'auth said again: nothing asked again');
         at(/^ov:ask$/).run(); await sleep(50); await hu.loopFn();
         assert.ok(!at(/^ov:pane$/), 'Ask pressed again: closed');
         d.send({ ev: 'hello', service: '0.5.8', caps: ['loop'] });

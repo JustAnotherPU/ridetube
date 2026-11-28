@@ -1126,7 +1126,7 @@ mgu.run({
             const vid = /^[a-z]+:\d+:([A-Za-z0-9_-]{11})$/.exec(key || '');
             const lw = laid.mode === mode && laid.where[key], lr = lw && laid.rows[lw.ri].items[lw.i];
             if (vid && !(lr && lr.live)) dwell = setTimeout(() => { if (focusKey === key) model.prefetch(vid[1]); }, 1000);
-            if (key && key.indexOf('ov:') === 0) { wake(); return; }      // the controller in the player: its overlay
+            if (key && key.indexOf('ov:') === 0) { if (how !== 'pointer' && paneBody) paneReveal(key); wake(); return; }      // the controller in the player: its overlay (and the pane's place it is on, in view)
             if (how === 'pointer') return;                                 // the pointer picks what shows: the page stays put
             const w = key && laid.mode === mode && laid.where[key];
             if (!w) return;
@@ -1574,6 +1574,7 @@ mgu.run({
                 if (!model.id || !canPane(m)) return;
                 const on = pane && paneMode === m, nx = tright - 30;
                 ctl(key, nx, by, 30, () => togglePane(m), (c) => glyph(on && c === '#ffffff' ? C.red : c, nx));
+                if (pane) { tright = nx - 30 - 24; return; }   // (beside the pane: icons only, the title keeps room)
                 const nt = translate(label);
                 cv.text(nt, nx - 42, by + 9, 24, on ? C.red : '#ffffff', Object.assign({}, LIT, { align: 'right' }));
                 tright = nx - 42 - cv.textWidth(nt, 24, LIT) - 24;
@@ -1717,7 +1718,15 @@ mgu.run({
         // the side pane at x0, w wide: its title and a close button, then its lines from paneTop (Ask: YouTube's "Ask
         // Gemini" line under them); the knob turned on it or a finger moving it scrolls it, a tap on an error asks again
         const PANE_W = 500, PANE_LINE = 34;   // (of the 1600 the overlay has: the controls close up beside it)
-        let paneMemo = { k: null, lines: [], anchor: -1 }, paneAnchor = -1, keyArmed = null, paneFrame = 0;   // keyArmed: Remove key pressed once (its timer)
+        let paneMemo = { k: null, lines: [], anchor: -1 }, paneAnchor = -1, keyArmed = null, paneFrame = 0, paneVis = { first: 0, end: 0 };
+        // the controller on a group of the pane not shown whole: scrolled to its first line
+        function paneReveal(key) {
+            const ls = paneMemo.lines, a = ls.findIndex((l) => l.g && l.g.key === key);
+            if (a < 0) return;
+            let b = a;
+            while (b + 1 < ls.length && ls[b + 1].g === ls[a].g) b++;
+            if (a < paneVis.first || b >= paneVis.end) { paneTop = a; dirty = true; }
+        }   // keyArmed: Remove key pressed once (its timer)
         function drawPane(cv, x0, w, SH, tg, run, s) {
             const id = model.id, ask = paneMode === 'ask';
             if (!ask) model.loadNotes(id, 'comments');
@@ -1748,7 +1757,9 @@ mgu.run({
             // the lines that fit, then the groups they make (a card, a moment, a video, a chip): their place this frame
             const vis = [], gs = [];
             paneFrame++;
-            for (let i = paneTop, y = y0; i < lines.length && y + lines[i].h <= y1; y += lines[i++].h) vis.push([lines[i], y]);
+            let end = paneTop;
+            for (let y = y0; end < lines.length && y + lines[end].h <= y1; y += lines[end++].h) vis.push([lines[end], y]);
+            paneVis = { first: paneTop, end };
             vis.forEach(([l, y]) => {
                 const g = l.g;
                 if (!g) return;
@@ -1762,11 +1773,12 @@ mgu.run({
             const X = x0 + 24;
             vis.forEach(([l, y]) => {
                 if (l.pill) {   // a suggested question (outlined, white while the controller is on it), the one asked (filled), Remove key
-                    const f = l.g && focusKey === l.g.key, tw = cv.textWidth(l.t, 22, LIT) + 44, px = x0 + w - 36 - tw, py = y + 6, ph = l.h - 12;
-                    if (f) cv.roundRect(px, py, tw, ph, ph / 2, '#ffffff');
-                    else if (l.pill === 'fill') cv.roundRect(px, py, tw, ph, ph / 2, '#3f3f3f');
-                    else cv.strokeRoundRect(px, py, tw, ph, ph / 2, 2, '#ffffffaa');
-                    cv.text(l.t, px + tw / 2, py + ph / 2 + 8, 22, f ? '#0f0f0f' : '#ffffff', { literal: true, align: 'center' });
+                    const f = l.g && focusKey === l.g.key, tw = Math.max(cv.textWidth(l.t, 22, LIT), l.t2 ? cv.textWidth(l.t2, 22, LIT) : 0) + 44, px = x0 + w - 36 - tw, py = y + 6, ph = l.h - 12;
+                    if (f) cv.roundRect(px, py, tw, ph, Math.min(ph / 2, 25), '#ffffff');
+                    else if (l.pill === 'fill') cv.roundRect(px, py, tw, ph, Math.min(ph / 2, 25), '#3f3f3f');
+                    else cv.strokeRoundRect(px, py, tw, ph, Math.min(ph / 2, 25), 2, '#ffffffaa');
+                    const tc = f ? '#0f0f0f' : '#ffffff', tl = { literal: true, align: 'center' };
+                    if (l.t2) { cv.text(l.t, px + tw / 2, py + 33, 22, tc, tl); cv.text(l.t2, px + tw / 2, py + 63, 22, tc, tl); } else cv.text(l.t, px + tw / 2, py + ph / 2 + 8, 22, tc, tl);
                     return;
                 }
                 if (l.av) {   // a comment's author: a round initial
@@ -1781,9 +1793,15 @@ mgu.run({
                 const th = y1 - y0, kh = Math.max(40, th * (lines.length - last) / lines.length);
                 cv.roundRect(x0 + w - 10, y0 + (th - kh) * paneTop / last, 4, kh, 2, '#ffffff55');
             }
-            gs.forEach((g) => { if (g.tap) tg(x0, g.ya, w, g.yb - g.ya, run(g.tap), g.key, 16); });   // (before the pane's own: a tap finds them first)
-            const retry = ask ? a && a.error === 'offline' && (() => model.loadAsk(id, true)) : cm && cm.error && (() => model.loadNotes(id, 'comments', true));
-            tg(x0, y0, w, y1 - y0, run(() => { if (retry) retry(); }), 'ov:pane', 0, (d) => { paneTop += d * 3; wake(); });
+            // the knob goes group to group: the nearest one above and below the shown lines are thin targets at the
+            // edges (focused or pressed, they scroll into view: onPageFocus), so turning walks the whole pane
+            const keyed = lines.some((l) => l.g && l.g.key), near = (from, to, step) => { for (let i = from; i !== to; i += step) if (lines[i].g && lines[i].g.key && gs.indexOf(lines[i].g) < 0) return lines[i].g.key; return null; };
+            const above = keyed && near(paneTop - 1, -1, -1), below = keyed && near(end, lines.length, 1);
+            if (above) tg(x0, y0, w, 8, run(() => paneReveal(above)), above, 0);
+            gs.forEach((g) => { if (g.key) tg(x0, g.ya, w, g.yb - g.ya, run(g.tap || (() => {})), g.key, 16); });   // (before the pane's own: a tap finds them first)
+            if (below) tg(x0, y1 - 8, w, 8, run(() => paneReveal(below)), below, 0);
+            const retry = ask ? a && a.error && a.error !== 'signin' && a.error !== 'noask' && (() => model.loadAsk(id, true)) : cm && cm.error && (() => model.loadNotes(id, 'comments', true));
+            tg(x0, y0, w, y1 - y0, run(() => { if (retry) retry(); }), 'ov:pane', 0, keyed ? undefined : (d) => { paneTop += d * 3; wake(); });
             paneBody = { x0, y0, y1, s };
         }
         // Gemini's four-pointed star (the Ask button, the "Ask Gemini" line): two thin diamonds
@@ -1806,24 +1824,33 @@ mgu.run({
                 : cm && [cm.loading, cm.error, cm.items.length]]);
             if (paneMemo.k === key) return paneMemo.lines;
             const out = [];
-            let anchor = -1;
+            let anchor = -1, gid = 0;   // gid: each group's own number in its key (a moment or a video can come twice)
             const gap = (h) => out.push({ t: '', h: h || 14 });
             const para = (text, size, c, o) => {
                 const ind = (o && o.ind) || 0;
                 paragraph(cv, text, size, maxW - ind).forEach((t, i) => out.push(Object.assign({ t: fit(cv, t, size, maxW - ind, LIT), size, c, h: Math.round(size * 1.4) }, o || {}, i && o && o.info ? { info: false } : {})));
             };
             const say = (k) => para(translate(k), 24, C.dim);
-            const pill = (t, g, kind) => out.push({ t: fit(cv, t, 22, maxW - 60, LIT), pill: kind || 'line', h: 62, g: g && Object.assign({ chip: true }, g) });
-            const text = (s) => s.split('\n').forEach((l) => {   // Gemini's text: paragraphs and "- " points
+            const pill = (t, g, kind) => {   // up to two lines (a question is read before it is asked)
+                const ls = paragraph(cv, t, 22, maxW - 80), two = ls.length > 1;
+                out.push({ t: fit(cv, ls[0] || t, 22, maxW - 80, LIT), t2: two ? fit(cv, ls.length > 2 ? ls[1] + ' …' : ls[1], 22, maxW - 80, LIT) : '', pill: kind || 'line', h: two ? 92 : 62, g: g && Object.assign({ chip: true }, g) });
+            };
+            // Gemini's text: paragraphs and "- " points, each a place the knob stops on (5 lines at most: a long answer
+            // is read turn by turn)
+            const text = (s) => s.split('\n').forEach((l) => {
                 if (!l.trim()) return gap();
-                if (!/^\s*[-*] /.test(l)) return para(l.replace(/\*\*/g, ''), 24, '#ffffff');
-                paragraph(cv, l.replace(/^\s*[-*] /, '').replace(/\*\*/g, ''), 24, maxW - 28).forEach((t, i) => out.push({ t: (i ? '' : '•  ') + fit(cv, t, 24, maxW - 28, LIT), ind: i ? 28 : 0, size: 24, c: C.text, h: 34 }));
+                const pt = /^\s*[-*] /.test(l), ls = paragraph(cv, l.replace(/^\s*[-*] /, '').replace(/\*\*/g, ''), 24, maxW - (pt ? 28 : 0));
+                let g = null;
+                ls.forEach((t, i) => {
+                    if (i % 5 === 0) g = { key: 'ov:t:' + gid++ };
+                    out.push({ t: (pt && !i ? '•  ' : '') + fit(cv, t, 24, maxW - (pt ? 28 : 0), LIT), ind: pt && i ? 28 : 0, size: 24, c: pt ? C.text : '#ffffff', h: 34, g });
+                });
             });
             const asked = (q) => { gap(6); anchor = out.length; pill(q, null, 'fill'); };
             const answer = (bs) => bs.forEach((b) => {
                 if (b.videos) {   // suggested videos: a card each, a tap plays it
                     return b.videos.forEach((v) => {
-                        const g = { card: true, tap: () => play(v.id, v, b.videos), key: 'ov:vid:' + v.id };
+                        const g = { card: true, tap: () => play(v.id, v), key: 'ov:vid:' + gid++ + ':' + v.id };   // (no list: the queue stays the one it came from)
                         out.push({ t: '', h: 10, g });
                         paragraph(cv, v.title || v.id, 22, maxW - 32).slice(0, 2).forEach((t) => out.push({ t: fit(cv, t, 22, maxW - 32, LIT), size: 22, c: '#ffffff', b: true, ind: 16, h: 30, g }));
                         const sub = [v.channel, v.duration_s ? clock(v.duration_s * 1000) : ''].filter(Boolean).join('  ·  ');
@@ -1833,7 +1860,7 @@ mgu.run({
                 }
                 if (typeof b.ms !== 'number') return text(b.text), gap(8);
                 // a moment of the video: its time (pink), a tap goes there
-                const g = { tap: () => model.seekTo(b.ms), key: 'ov:seek:' + b.ms }, ts = b.ts || clock(b.ms), tw = cv.textWidth(ts, 24, LITB) + 14;
+                const g = { tap: () => model.seekTo(b.ms), key: 'ov:seek:' + gid++ + ':' + b.ms }, ts = b.ts || clock(b.ms), tw = cv.textWidth(ts, 24, LITB) + 14;
                 paragraph(cv, b.text.replace(/\*\*/g, ''), 24, maxW - tw).forEach((t, i) => out.push({ t: fit(cv, t, 24, maxW - tw, LIT), ts: i ? '' : ts, size: 24, c: C.text, ind: tw, h: 34, g }));
                 gap(12);
             });
@@ -1916,7 +1943,7 @@ mgu.run({
             if (!focusKey || !cv.own || !ctx.focus) return;
             const ks = cv.targets.map((x) => x.key), ask = fresh && /^(risk|logs|clock)$/.test(mode) && ks.indexOf(SAFE[mode]) >= 0;
             if (!ks.length || (ks.indexOf(focusKey) >= 0 && !ask)) return;
-            const k = [SAFE[mode], backKey[mode]].find((x) => x && ks.indexOf(x) >= 0)
+            const k = [/^ov:(chip|seek|vid|t):|^ov:pkey$/.test(focusKey) && 'ov:pane', SAFE[mode], backKey[mode]].find((x) => x && ks.indexOf(x) >= 0)
                 || ks.find((x) => !/^rail:|:[<>]$|^risk:ok$|^logs:send$/.test(x)) || (ks.indexOf('rail:' + railSel()) >= 0 ? 'rail:' + railSel() : ks[0]);
             focusKey = k;
             setImmediate(() => ctx.focus(k));

@@ -2320,9 +2320,10 @@ Daemon.prototype.summary = async function (id) {
 const ASK_CHIPS = 8, ASK_BLOCKS = 40, ASK_CHARS = 1200;
 function askPanel(j) {
     let panel = null;
+    const has = (o) => !!o && typeof o === 'object' && (Object.prototype.hasOwnProperty.call(o, 'suggestedChips') || Object.keys(o).some((k) => has(o[k])));   // (the key, never a text holding the word)
     (function walk(o) {
         if (panel || !o || typeof o !== 'object') return;
-        if (o.engagementPanelSectionListRenderer && JSON.stringify(o.engagementPanelSectionListRenderer).indexOf('suggestedChips') >= 0) { panel = o.engagementPanelSectionListRenderer; return; }
+        if (o.engagementPanelSectionListRenderer && has(o.engagementPanelSectionListRenderer)) { panel = o.engagementPanelSectionListRenderer; return; }
         Object.keys(o).forEach((k) => walk(o[k]));
     })(j);
     return panel;
@@ -2346,13 +2347,13 @@ function askBlocks(j) {
         if (v.text && typeof v.text.content === 'string' && v.text.content.trim()) out.push({ text: text(v.text.content) });
         (((v.videoMomentsData || {}).videoMoments) || []).forEach((m) => {
             const t = m && m.transcriptSegmentViewModel, at = t && t.attributedText && t.attributedText.content;
-            if (typeof at !== 'string' || !at.trim()) return;
+            if (typeof at !== 'string' || !at.trim() || out.length >= ASK_BLOCKS) return;
             const sk = ((((t.rendererContext || {}).commandContext || {}).onTap || {}).innertubeCommand || {}).seekToVideoTimestampCommand || {};
             const ms = Number(sk.offsetFromVideoStartMilliseconds);
             out.push(Object.assign({ text: text(at) }, ms >= 0 ? { ms: ms, ts: String(t.timestamp || '').slice(0, 10) } : {}));
         });
         if (v.videoResultsData) {
-            const vs = videoTiles(v.videoResultsData).map((x) => ({ id: x.id, title: x.title, channel: x.channel, duration_s: x.duration_s }));
+            const vs = videoTiles(v.videoResultsData).map((x) => Object.assign({ id: x.id, title: String(x.title || '').slice(0, 200), channel: String(x.channel || '').slice(0, 100), duration_s: x.duration_s }, x.live ? { live: true } : {}));
             const last = out[out.length - 1];
             if (last && last.videos) last.videos = last.videos.concat(vs.filter((x) => !last.videos.some((y) => y.id === x.id))).slice(0, 10);
             else if (vs.length) out.push({ videos: vs.slice(0, 10) });
@@ -2385,16 +2386,16 @@ Daemon.prototype.ask = async function (id) {
 Daemon.prototype.askChip = async function (id, i) {
     const a = this.askNow, cont = a && a.id === id && Number.isInteger(i) ? a.conts[i] : null;
     if (!cont) return this.emit({ ev: 'ask_answer', id: String(id), error: 'stale' });   // (the app asks `ask` again)
-    if (this.askBusy) return undefined;   // one question at a time: its answer comes
+    if (this.askBusy) return this.emit({ ev: 'ask_answer', id: String(id), i: i, error: 'busy' });   // one question at a time (the app asks it again)
     this.askBusy = true;
     try {
         const tok = await this.account.token(false);
         const r = await this.account.json('POST', YT + '/youtubei/v1/get_panel', { context: { client: tvClient(this.hl, this.gl) }, continuation: cont }, { Authorization: 'Bearer ' + tok });
         if (r.status !== 200 || !r.j) throw new Error('ask panel ' + r.status);
         const blocks = askBlocks(r.j), cs = askChips(r.j.continuationContents || {});
-        if (this.askNow === a) { if (cs.length) a.conts = cs.map((c) => c.cont); else a.conts = []; }
         this.log('ask: answer ' + blocks.length + ' blocks, ' + cs.length + ' chips');
-        if (!blocks.length) return this.emit({ ev: 'ask_answer', id: id, i: i, error: 'failed' });
+        if (!blocks.length) return this.emit({ ev: 'ask_answer', id: id, i: i, error: 'failed' });   // (the questions shown stay the ones asked)
+        if (this.askNow === a) a.conts = cs.map((c) => c.cont);
         return this.emit({ ev: 'ask_answer', id: id, i: i, blocks: blocks, chips: cs.map((c) => c.text) });
     } catch (e) {
         this.log('ask: ' + String(e.message).slice(0, 80));

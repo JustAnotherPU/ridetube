@@ -207,9 +207,10 @@ class Model {
             // a fresh ytdec starts with video on: tell it again where we are
             if (this.state === 'playing' && was !== 'playing' && was !== 'paused') { this.videoOn = null; this._video(); }
         } else if (m.ev === 'auth') {
+            const wasAuth = this.auth.state;
             this.auth = { state: String(m.state || 'signed_out'), code: m.code ? String(m.code) : null, url: typeof m.url === 'string' ? m.url : null, msg: m.msg ? String(m.msg) : null };
             if (this.notes && this.notes.summary && !this.notes.summary.loading) this.notes.summary = null;   // (YouTube's Ask is the account's: asked again)
-            this.ask = null;
+            if (this.auth.state !== wasAuth) this.ask = null;   // (another account, or none: its Ask goes; said again unchanged: kept)
             if (this.auth.state !== 'signed_in') { this.feeds = {}; this.chans = null; this.chan = null; this.pls = null; this.plist = null; this._prune(); }   // signed out: nobody's feed left on screen
         } else if (m.ev === 'channels') {
             if (!this.chans) return;
