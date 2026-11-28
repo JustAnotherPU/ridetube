@@ -1512,6 +1512,33 @@ async function main() {
         await stopIdle();
     });
 
+    await t('paused before the first tick of a play resuming past the head, then resumed: no head replay there; audio.m4a at the place (HKYYWJ)', async () => {
+        // car log: audio.head.m4a (~197 s) given to the player again at each resume, ytdec at 1789000, then ITEM_UNPLAYABLE.
+        // Also with the connection gone while paused (a held stop's release, or the car's E_NON_EXISTENT)
+        for (const gone of [false, true]) {
+        await headPlay(gone ? 'FFFFFFFFFH8' : 'FFFFFFFFFH7', 'hold');
+        d.cur.durationMs = 600000;
+        d.restart = { ms: 300000, paused: false };   // as a play with `at` past the 60 s head, before its first tick
+        c.send({ cmd: 'pause' });
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'paused');
+        if (gone) await d.audio.release();
+        c.clear();
+        c.send({ cmd: 'resume' });
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'playing' && x.buffering === true);
+        await sleep(100);
+        assert.ok(d.headWait, 'waiting for audio.m4a');
+        assert.strictEqual(called('playFile').length, 1, 'the head not given again');
+        assert.strictEqual(called('setTime').length, 0);
+        fs.writeFileSync(ctl, 'done');
+        await waitUntil(() => called('playFile').length === 2);
+        assert.strictEqual(path.basename(called('playFile').slice(-1)[0].a.path), 'audio.m4a');
+        tick(300);
+        await waitUntil(() => called('setTime').length === 1);
+        assert.deepStrictEqual(called('setTime').map((x) => x.a.newTimeElapsed), [300000], gone ? 'connection gone' : 'connection kept');
+        await stopIdle();
+        }
+    });
+
     await t('head runs out, audio.m4a then, video behind: the new file\'s ticks before its waiter move nothing (QJZ9TX, 0.4.7)', async () => {
         // car log: "head -> full (waiting)", then "79000 fetched, past the seek: ytdec again at 0" and the place saved at 0
         await headPlay('FFFFFFFFFHQ', 'hold');
@@ -3829,6 +3856,12 @@ async function main() {
             const tls = byKey(await health(wx)).tls;
             assert.deepStrictEqual(tls, { ev: 'health', key: 'tls', ok: true, text: 'TLS to youtube.com works with the certificate date check skipped: wrong clock (2026-10-13)' });
             assert.deepStrictEqual(JSON.parse(fs.readFileSync(hctl + '.log', 'utf8')).argv, ['check', '--json', '--cache-dir', hcache, '--lease', lease, '--no-cert-time']);
+            // a yt-dlp update in use: the check loads that one too, and the row says so (every report showed the bundled
+            // 2026.10.26 while the fetches ran 2026.11.23)
+            const ux = hd();
+            ux.pyzArgs = () => ['--pyz', '/x/ytdlp/pyz/2026.11.23/ytdlp.pyz'];
+            assert.strictEqual(byKey(await health(ux)).ytdlp.text, 'yt-dlp 2026.10.26 (updated)');
+            assert.deepStrictEqual(JSON.parse(fs.readFileSync(hctl + '.log', 'utf8')).argv, ['check', '--json', '--cache-dir', hcache, '--lease', lease, '--pyz', '/x/ytdlp/pyz/2026.11.23/ytdlp.pyz']);
             fs.writeFileSync(hctl, 'expired');   // a clock ahead (expired certificates): no skip, the clock named
             assert.strictEqual(byKey(await health(hd())).tls.text, 'no TLS to youtube.com: wrong clock: 2030-01-01');
             fs.writeFileSync(hctl, 'ok');

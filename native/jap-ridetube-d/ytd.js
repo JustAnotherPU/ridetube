@@ -3081,6 +3081,9 @@ Daemon.prototype.resume = async function () {
     this.lastProgress = Date.now(); this.played = 0;
     this.setState('playing');
     if (this.headWait) return; // still past the head: ytdec and the player stay paused until the switch
+    // paused past the head before its first tick (a deep resume, HKYYWJ 2026-11-28): the head replayed there got a setTime
+    // past its end, then ITEM_UNPLAYABLE. Wait for audio.m4a as a seek there would
+    if (this.head && this.stoppedAt > this.head.ms - this.opts.headMarginMs) return this.waitFull(this.stoppedAt);
     if (this.stoppedAt !== null && this.stoppedAt !== undefined) return this.replayAt('resume'); // the player stopped mid-file
     this.toYtdec('resume');
     await this.audio.button('PLAY');
