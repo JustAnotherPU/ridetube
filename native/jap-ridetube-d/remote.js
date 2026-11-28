@@ -19,9 +19,11 @@
  *
  * remote.sock (the child is its only client): JSON lines, at most 4 KiB each.
  *   child -> root: {"rid":n,"cmd":"search","q"} | {"rid":n,"cmd":"play","id"} | {"rid":n,"cmd":"status"}
+ *                  | {"rid":n,"cmd":"gemini_key","key"} (0.6.0)
  *   root -> child: {"rid":n,"ok":true} | {"rid":n,"error"} | {"rid":n,"status":{state,id,title,elapsed,total}}
- *   Those three only: root checks the id (ID_RE) and the query again, and nothing else reaches it (never ctl.sock's
- *   commands: auth, sign_out, feed, positions, send_logs...).
+ *   Those four only: root checks the id (ID_RE), the query and the key (gemini.js KEY_RE) again, and nothing else
+ *   reaches it (never ctl.sock's commands: auth, sign_out, feed, positions, send_logs...). A key is kept by root
+ *   (hooks.geminiKey) and never logged, searched for or sent to the app: the app hears only {"ev":"gemini","key":true}.
  *
  * The child: `node remote.js serve` as the web uid (no groups, env {}, cwd /), exits when its stdin closes.
  *   stdin:  {"token","port","sock","page","strings","lang"} first, then {"addr":"<ipv4>"|null} when the hotspot's address changes
@@ -30,6 +32,7 @@
  *   GET / is the page (remote.html, no external assets). With "Authorization: Bearer <token>" (constant-time compare):
  *     GET  /api/status          {state, id, title, elapsed, total}
  *     POST /api/send {"text"}   JSON only, 16 KiB at most: a YouTube video link -> play its id; another link -> 400;
+ *                               a Gemini API key (AIza + 35, the whole text) -> kept on the car for summaries;
  *                               any other text -> a search (at most 200 characters)
  *   The right token always passes. An address with 10 wrong tokens gets 429 for anything else until the remote is
  *   turned off (the next one has a new token anyway). Root refuses a phone action less than 1 s after the last one.
@@ -52,6 +55,8 @@ const cp = require('child_process');
 
 const TAG = 'jap-ridetube-d-remote';
 const ID_RE = /^[A-Za-z0-9_-]{11}$/;   // ytd.js's ID_RE (root checks again with that one)
+const KEY_RE = /^AIza[0-9A-Za-z_-]{35}$/;   // gemini.js's KEY_RE (root checks again with that one)
+const KEYISH_RE = /\bAIza[0-9A-Za-z_-]{30,}/;   // a key in a longer text: never searched for
 const TOKEN_RE = /^Bearer ([0-9a-f]{32})$/;
 const IFACE_RE = /^[A-Za-z0-9_.-]{1,15}$/;
 const Q_MAX = 200, TEXT_MAX = 2048, BODY_MAX = 16 * 1024, LINE_MAX = 4096, FAIL_MAX = 10;
@@ -299,7 +304,18 @@ Remote.prototype.onLine = function (r, c, line) {
     switch (m.cmd) {
     case 'search': {
         const q = cleanQuery(m.q);
+        if (q && KEYISH_RE.test(q)) return reply({ error: 'Paste the Gemini key alone' });   // (a key never goes to YouTube)
         return q ? this.act(r, reply, { ev: 'remote_do', do: 'search', q }) : reply({ error: 'Type a search (at most 200 characters)' });
+    }
+    case 'gemini_key': {
+        if (typeof m.key !== 'string' || !KEY_RE.test(m.key) || !this.h.geminiKey) return reply({ error: 'Not allowed' });
+        const now = Date.now();
+        if (now - r.acted < this.o.remoteActMs) return reply({ error: 'Too fast: wait a moment' });
+        r.acted = now;
+        try { this.h.geminiKey(m.key); } catch (e) { this.h.log('remote: gemini key not kept'); return reply({ error: 'Something went wrong' }); }
+        this.h.log('remote: phone gemini key');   // (never the key)
+        this.touch(r);
+        return reply({ ok: true });
     }
     case 'play':
         return typeof m.id === 'string' && idRe.test(m.id) ? this.act(r, reply, { ev: 'remote_do', do: 'play', id: m.id }) : reply({ error: 'That link is not a YouTube video' });
@@ -483,6 +499,11 @@ function serve() {
                 try { b = JSON.parse(text); } catch (e) { /* below */ }
                 const t = b && typeof b === 'object' && typeof b.text === 'string' && b.text.length <= TEXT_MAX ? b.text : null;
                 if (t === null) { json(res, 400, { error: 'Paste a YouTube link or type a search' }); return; }
+                if (KEY_RE.test(t.trim())) {
+                    ask({ cmd: 'gemini_key', key: t.trim() }).then((m) => (m.ok ? json(res, 200, { ok: true, did: 'gemini_key' }) : json(res, 422, { error: String(m.error || 'Not allowed') })), fail);
+                    return;
+                }
+                if (KEYISH_RE.test(t)) { json(res, 400, { error: 'Paste the Gemini key alone' }); return; }
                 const id = parseLink(t), q = id === undefined ? cleanQuery(t) : null;
                 if (id === null) { json(res, 400, { error: 'That link is not a YouTube video' }); return; }
                 if (id === undefined && !q) { json(res, 400, { error: 'Type a search (at most 200 characters)' }); return; }   // (Q_MAX)
@@ -546,6 +567,6 @@ function serve() {
     process.stdin.on('end', () => process.exit(0));
 }
 
-module.exports = { Remote, parseLink, cleanQuery, buildPage, TAG, Q_MAX, LANGS };
+module.exports = { Remote, parseLink, cleanQuery, buildPage, TAG, Q_MAX, LANGS, KEY_RE };
 
 if (require.main === module && process.argv[2] === 'serve') serve();

@@ -29,6 +29,9 @@
  *                    it; it hides 4 s later while the picture plays (a tap beside the controls hides it at once);
  *                    preparing, paused, driving or no picture: it stays, with the "Preparing... N %" ring.
  *                    The controller pushed left goes back to the list (the HMI's BACK key closes the screen).
+ *                    (0.7.0, service caps comments / summary) Comments, top right: the side pane (pane.js) on the
+ *                    right, the video beside it - the comments, and Gemini's summary with its key moments. Pushed
+ *                    left, the controller closes the pane first. Never in podcast mode (driving).
  *                    Where the HMI runs the screen: the video in a box under the header, over the HMI's bar.
  *         bar: none where the kit runs the screen (the rail and the overlay have its jobs; a "Playing" rail entry
  *         while something plays), so the pages reach the screen's bottom. Where the HMI runs the screen: all five
@@ -187,6 +190,7 @@ mgu.run({
             if (m.ev === 'hello') model.loop(repeatOn());   // Repeat holds per connection on the service: said again on each hello
             if (remote) remote.onMsg(m);
             if (m.ev === 'error') log.warn('jap-ridetube-d: ' + m.msg);
+            if (m.ev === 'gemini' && m.saved === true) { model.toast = { text: 'Gemini key saved', until: Date.now() + 6000 }; wake(); }
             if (m.ev === 'state') log.info('jap-ridetube-d: ' + m.state + (m.id ? ' ' + m.id : ''));
             if (m.ev === 'auth') { log.info('jap-ridetube-d: account ' + m.state); if (m.state === 'signed_in') { if (mode === 'signin') show('home'); openFeed(); } }
             changed();
@@ -464,7 +468,7 @@ mgu.run({
         let picArea = null, taps = null, tapFx = null, tapHeld = false, downAt = null;
         const TAP_MS = 400;
         const live = () => model.state === 'playing' || model.state === 'paused';
-        const third = (a, x) => (x < a.SW * 0.35 ? -1 : x > a.SW * 0.65 ? 1 : 0);
+        const third = (a, x) => (x >= a.SW ? 0 : x < a.SW * 0.35 ? -1 : x > a.SW * 0.65 ? 1 : 0);   // (right of SW: the side pane)
         const onCtl = (ctls, x, y) => ctls.some((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
         function tapDown(sx, sy) {
             const a = picArea, now = Date.now();
@@ -489,6 +493,7 @@ mgu.run({
             if (dir && !onCtl(a.ctls, x, y)) taps = { dir, t: now, x, y, n: 0, ctls: a.ctls };
         }
         if (ctx.onTouch) ctx.onTouch((phase, sx, sy) => {
+            if (mode === 'player' && pane && pane.shown() && pane.touch(phase, sx, sy)) return true;   // a finger dragging the pane's list
             if (phase === 1) {
                 scrub = null; tapHeld = false;
                 const b = seekBar, x = b ? sx / b.s : 0, y = b ? sy / b.s : 0;
@@ -736,6 +741,7 @@ mgu.run({
         // the controller pushed left in the player: back to the list it came from; pushed left at a channel's
         // edge (the rail): back to Subscriptions (a playlist's: to Playlists). Both put the controller back on the tile it left from
         if (ctx.onBack) ctx.onBack((edge) => {
+            if (mode === 'player' && pane && pane.shown()) { pane.close(); return true; }   // the side pane first
             if (mode === 'player') { goBack(browse); return true; }
             if (mode === 'channel' && edge) { goBack(chanFrom); return true; }
             if (mode === 'list' && edge) { goBack('pl'); return true; }
@@ -785,6 +791,11 @@ mgu.run({
         const LIT = { literal: true }, LITB = { literal: true, font: 'bold' };
         const C = { bg: '#0f0f0f', card: '#212121', ph: '#272727', text: '#f1f1f1', dim: '#aaaaaa', red: '#ff3f8e', cyan: '#3ad6ff', amber: '#ffd36b' };   // YouTube's dark greys   // red: the accent (neon pink)
         const browsing = () => mode !== 'player';
+        // the player's side pane (pane.js): comments and Gemini's summary, beside the video
+        var pane = require('./pane')({ model, whole, translate, QR, fit, clock, C, LIT, LITB, focus: () => focusKey,
+            seek: (ms) => { model.skip(ms - model.elapsed); wake(); }, dirty: () => { dirty = true; kick(); },
+            flash: () => { model.toast = { text: 'Gemini key removed', until: Date.now() + 5000 }; },
+            openRemote: () => { if (!model.can('remote') || !remote) return; remote.refresh(); show('remote'); } });
 
         // thumbs: a pool of picture ids by video, least recently drawn reused (the renderer holds 64 pictures an app)
         const pool = new Map(), free = Array.from({ length: POOL }, (_, i) => POOL0 + i);
@@ -1382,8 +1393,9 @@ mgu.run({
          */
         const OVK = ['ov:back', 'ov:qr', 'ov:close', 'ov:repeat', 'ov:rw', 'ov:play', 'ov:ff', 'ov:q', 'ov:zoom', 'ov:bar'];
         const ovKeys = () => {
-            const k = canRepeat() ? OVK : OVK.filter((x) => x !== 'ov:repeat');
-            return model.can('download') && model.id ? k.slice(0, 2).concat('ov:dl', k.slice(2)) : k;
+            let k = canRepeat() ? OVK : OVK.filter((x) => x !== 'ov:repeat');
+            if (model.can('download') && model.id) k = k.slice(0, 2).concat('ov:dl', k.slice(2));
+            return model.id && (model.can('comments') || model.can('summary')) ? k.slice(0, 2).concat('ov:pane', k.slice(2)) : k;
         };
         // a play failed with no internet while downloads are on the car: where they are
         const offlineHint = () => (model.state === 'error' && model.errorOffline && model.downloaded().length ? translate('Downloaded videos still play - Library') : null);
@@ -1489,7 +1501,7 @@ mgu.run({
         }
         let removeArmed = null;   // {id, t}: the player's Downloaded pressed once (ov:dl)
         function drawFull(cv) {
-            const pl = cv.place, s = pl.scale, SW = pl.w / s, SH = pl.h / s, dx = pl.ox / s, dy = pl.oy / s;
+            const pl = cv.place, s = pl.scale, FW = pl.w / s, SH = pl.h / s, dx = pl.ox / s, dy = pl.oy / s;
             cv.chrome = null;              // no header or bar composed over it (display.js present)
             // read: the page stays placed as the browsing pages (reaching down), so oy, and the targets with it, hold
             void cv.extra;
@@ -1498,17 +1510,22 @@ mgu.run({
             cv.xf(1, 0, 0).fillRect(0, 0, pl.w, pl.h, '#000000');
             seekBar = null;                                // (set again where this frame draws the bar)
             const pod = model.active() && noVideo();   // driving: podcast mode (no picture, big controls, always shown)
+            // the side pane (not in podcast mode): the video and its overlay keep the screen left of it (SW)
+            const paneOn = !pod && pane.shown(), SW = paneOn ? FW - pane.width(FW) : FW, tight = paneOn;
+            const drawPane = () => { if (paneOn) { cv.xf(s, 0, 0); pane.draw(cv, SW, FW - SW, SH, tg, (fn) => () => { fn(); dirty = true; }); } };
             picArea = pod ? null : { SW, s, ctls };        // double taps: the video player only (podcast mode has its big buttons)
-            if (videoShown && !pod) cv.video(VID, ...vbox(0, 0, pl.w, pl.h), 0);
+            if (videoShown && !pod) cv.video(VID, ...vbox(0, 0, SW * s, pl.h), 0);
             if (!overlay() && !pod) {
                 cv.xf(); ovKeys().forEach((k) => tg(0, 0, SW, SH, wake, k, 0, k === 'ov:bar' ? turnSeek : undefined));
                 picArea.ctls = [];                         // (hidden: those keys only wake it, no control under a tap)
+                drawPane();
+                cv.xf();
                 return;
             }
             cv.xf(s, 0, 0);
             const LX = HMI.left / s, act = model.active(), live = model.state === 'playing' || model.state === 'paused';
             const cx = SW / 2, cy = SH / 2 - 6, run = (fn) => () => { fn(); wake(); };
-            if (pod) { drawPodcast(cv, SW, SH, LX, tg, run, live); hmiIcons(cv); return; }
+            if (pod) { drawPodcast(cv, FW, SH, LX, tg, run, live); hmiIcons(cv); return; }
             // a round control: dark, white when the controller is on it (its glyph dark then)
             const ctl = (key, x, y, r, fn, glyph, hold) => {
                 const f = focusKey === key;
@@ -1523,9 +1540,10 @@ mgu.run({
             const ch = model.channel || (model.item(model.id) || {}).channel;
             // top right, Download (cap download), left of On phone: a press downloads the video; on one downloaded (or on its
             // way), the first press asks "Press again to remove" for 5 s (as Sign out), the second removes it
-            let tright = SW - 64;
+            const phoneW = tight ? 40 : 42 + cv.textWidth(translate('On phone'), 24, LIT) + 24;   // On phone and its label (tight: no labels)
+            let tright = model.id ? SW - 150 - phoneW : SW - 64;
             if (model.id && model.can('download')) {
-                const sv = model.saved(model.id), dlx = SW - 150 - 42 - cv.textWidth(translate('On phone'), 24, LIT) - 70;
+                const sv = model.saved(model.id), dlx = SW - 150 - phoneW - 46;
                 const armed = !!removeArmed && removeArmed.id === model.id && !!sv && !sv.error;
                 const label = armed ? translate('Press again to remove') : !sv ? translate('Download') : sv.ready ? translate('Downloaded') : dlText(sv);
                 ctl('ov:dl', dlx, by, 30, () => {
@@ -1538,9 +1556,19 @@ mgu.run({
                     else { cv.line(dlx, by - 15, dlx, by + 4, 4, c); cv.polyline([[dlx - 9, by - 5], [dlx, by + 5], [dlx + 9, by - 5]], 4, c); cv.roundRect(dlx - 13, by + 10, 26, 4, 2, c); }
                     if (sv && !sv.ready && !sv.error && sv.pct > 0) cv.arc(dlx, by, 27, 31, 0, sv.pct * 3.6, C.red, { round: true });
                 });
-                const lw = cv.textWidth(label, 24, LIT);
-                cv.text(label, dlx - 42, by + 9, 24, sv && sv.error ? '#ff8a80' : '#ffffff', Object.assign({}, LIT, { align: 'right' }));
-                tright = dlx - 42 - lw - 24;
+                const lw = tight ? 0 : cv.textWidth(label, 24, LIT);
+                if (!tight) cv.text(label, dlx - 42, by + 9, 24, sv && sv.error ? '#ff8a80' : '#ffffff', Object.assign({}, LIT, { align: 'right' }));
+                tright = tight ? dlx - 40 : dlx - 42 - lw - 24;
+            }
+            // Comments (service 0.6.0): the side pane, opened on its Comments tab (Summary only: on that one); pressed
+            // again, closed. Pink while open
+            if (model.id && (model.can('comments') || model.can('summary'))) {
+                const cmx = tright - 30, on = paneOn;
+                ctl('ov:pane', cmx, by, 30, () => { if (pane.shown()) pane.close(); else pane.open(model.can('comments') ? 'comments' : 'summary'); },
+                    (c) => pane.bubble(cv, cmx, by - 2, 0.85, on && c === '#ffffff' ? C.red : c));
+                const cl = translate('Comments'), lw = tight ? 0 : cv.textWidth(cl, 24, LIT);
+                if (!tight) cv.text(cl, cmx - 42, by + 9, 24, on ? C.red : '#ffffff', Object.assign({}, LIT, { align: 'right' }));
+                tright = tight ? cmx - 40 : cmx - 42 - lw - 24;
             }
             if (model.title) cv.text(fit(cv, model.title, 30, Math.min(SW - LX - 160, tright - LX - 96), LITB), LX + 96, by - 4, 30, '#ffffff', LITB);
             if (ch) cv.text(fit(cv, ch, 22, Math.min(SW - LX - 300, tright - LX - 96), LIT), LX + 96, by + 30, 22, '#cccccc', LIT);
@@ -1550,7 +1578,7 @@ mgu.run({
                 ctl('ov:qr', px, by, 30, () => { qrUntil = qrUntil > Date.now() ? 0 : Date.now() + 30000; qrAt = model.elapsed; }, (c) => {
                     cv.strokeRoundRect(px - 10, by - 17, 20, 34, 4, 3, c); cv.fillRect(px - 4, by + 10, 8, 3, c);
                 });
-                cv.text(translate('On phone'), px - 42, by + 9, 24, '#ffffff', Object.assign({}, LIT, { align: 'right' }));
+                if (!tight) cv.text(translate('On phone'), px - 42, by + 9, 24, '#ffffff', Object.assign({}, LIT, { align: 'right' }));
             }
             if (model.id && qrUntil > Date.now()) {
                 const url = 'https://youtu.be/' + model.id + (qrAt > 5000 ? '?t=' + Math.floor(qrAt / 1000) : ''), mod = 8;   // a fixed code while it is scanned
@@ -1561,6 +1589,7 @@ mgu.run({
                 cv.text(translate('Continue on your phone'), qx0 + side + 80, qy0 + chh / 2 - 20, 34, '#ffffff', LITB);
                 cv.text(translate('Scan with the camera to go on from ') + clock(qrAt), qx0 + side + 80, qy0 + chh / 2 + 24, 22, '#cccccc', LIT);
                 tg(qx0, qy0, cw, chh, () => { qrUntil = 0; wake(); }, 'ov:qrcard', 24);
+                drawPane();
                 cv.xf();
                 hmiIcons(cv);
                 return;
@@ -1572,7 +1601,7 @@ mgu.run({
                 cv.text(translate('Close'), kx, cy + 76, 22, '#dddddd', { literal: true, align: 'center' });
             }
             // beside it, Repeat (pink while on): the video plays again from the start when it ends
-            if (model.id && live && canRepeat()) {
+            if (model.id && live && canRepeat() && !tight) {
                 const rx = LX + 330, on = repeatOn();
                 ctl('ov:repeat', rx, cy, 42, toggleRepeat, (c) => repeatGlyph(cv, rx, cy, on && c === '#ffffff' ? C.red : c));
                 cv.text(translate(on ? 'Repeat on' : 'Repeat'), rx, cy + 76, 22, on ? C.red : '#dddddd', { literal: true, align: 'center' });
@@ -1608,14 +1637,16 @@ mgu.run({
                     cv.quad([[x - 1 * dir, cy - 29], [x + 9 * dir, cy - 21], [x - 1 * dir, cy - 13], [x - 1 * dir, cy - 29]], c);
                     cv.text('10', x, cy + 7, 18, c, { literal: true, font: 'bold', align: 'center' });
                 }, skipBtn(dir));
-                skip('ov:rw', cx - 210, -1);
+                const gap = tight ? 160 : 210;   // (the side pane open: closer, and Quality and Zoom wait for it to close)
+                skip('ov:rw', cx - gap, -1);
                 ctl('ov:play', cx, cy, 58, () => model.toggle(), (c) => {
                     if (model.state === 'paused') tri(cv, cx + 5, cy, 46, c);
                     else { cv.roundRect(cx - 17, cy - 22, 12, 44, 3, c); cv.roundRect(cx + 5, cy - 22, 12, 44, 3, c); }
                 });
-                skip('ov:ff', cx + 210, 1);
+                skip('ov:ff', cx + gap, 1);
                 // right: Video quality (a press takes the next one; the video starts again there) and zoom (fill crops)
                 const qv = String(settings.get('quality') || 'auto'), fl = settings.get('fill') !== false, qx = SW - 330, zx = SW - 150;
+                if (!tight) {
                 ctl('ov:q', qx, cy, 42, () => { const q = QUALITIES[(QUALITIES.indexOf(qv) + 1) % QUALITIES.length]; settings.set('quality', q); model.quality(q); },
                     (c) => cv.text(qv === 'auto' ? translate('Auto') : qv + 'p', qx, cy + 8, 22, c, { literal: true, font: 'bold', align: 'center' }));
                 cv.text(translate('Quality'), qx, cy + 76, 22, '#dddddd', { literal: true, align: 'center' });
@@ -1624,6 +1655,7 @@ mgu.run({
                     if (fl) cv.fillRect(zx - 22, cy - 15, 44, 30, c); else cv.fillRect(zx - 12, cy - 15, 24, 30, c);
                 });
                 cv.text(translate(fl ? 'Unzoom' : 'Zoom'), zx, cy + 76, 22, '#dddddd', { literal: true, align: 'center' });
+                }
             } else if (model.state === 'error' && model.id && model.connected) {
                 const tx = cx - 105, lx = cx + 105; // the pair centred under the title
                 ctl('ov:play', tx, cy, 58, again, (c) => retryGlyph(cv, tx, cy, 26, c));
@@ -1675,6 +1707,7 @@ mgu.run({
                 cv.text(t, hx + tw / 2, hy + 44, 34, '#ffffff', { literal: true, font: 'bold', align: 'center' });
             }
             if (barT) barT();
+            drawPane();
             hmiIcons(cv);
         }
         // the HMI's home and back arrow column: its taps stay the HMI's, but no black hole over the video;

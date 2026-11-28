@@ -27,7 +27,10 @@
   "Type a search (at most 200 characters)": "Tapez une recherche (200 caractères au plus)",
   "Not allowed": "Non autorisé",
   "RideTube is not open on the car": "RideTube n'est pas ouvert dans la voiture",
-  "Too fast: wait a moment": "Trop rapide : patientez un instant"
+  "Too fast: wait a moment": "Trop rapide : patientez un instant",
+  "Paste the Gemini key alone": "Collez la clé Gemini seule",
+  "Gemini key saved on the car": "Clé Gemini enregistrée dans la voiture",
+  "A Gemini API key pasted here lets the car summarize videos (RideTube, Comments, Summary). It stays on the car.": "Une clé API Gemini collée ici permet à la voiture de résumer les vidéos (RideTube, Commentaires, Résumé). Elle reste dans la voiture."
  },
  "nl": {
   "RideTube remote": "RideTube-afstandsbediening",
@@ -57,7 +60,10 @@
   "Type a search (at most 200 characters)": "Typ een zoekopdracht (hoogstens 200 tekens)",
   "Not allowed": "Niet toegestaan",
   "RideTube is not open on the car": "RideTube is niet open in de auto",
-  "Too fast: wait a moment": "Te snel: wacht even"
+  "Too fast: wait a moment": "Te snel: wacht even",
+  "Paste the Gemini key alone": "Plak alleen de Gemini-sleutel",
+  "Gemini key saved on the car": "Gemini-sleutel opgeslagen in de auto",
+  "A Gemini API key pasted here lets the car summarize videos (RideTube, Comments, Summary). It stays on the car.": "Met een Gemini-API-sleutel die je hier plakt, kan de auto video's samenvatten (RideTube, Reacties, Samenvatting). Hij blijft in de auto."
  },
  "de": {
   "RideTube remote": "RideTube-Fernbedienung",
@@ -87,7 +93,10 @@
   "Type a search (at most 200 characters)": "Suchbegriff eingeben (höchstens 200 Zeichen)",
   "Not allowed": "Nicht erlaubt",
   "RideTube is not open on the car": "RideTube ist im Auto nicht geöffnet",
-  "Too fast: wait a moment": "Zu schnell: kurz warten"
+  "Too fast: wait a moment": "Zu schnell: kurz warten",
+  "Paste the Gemini key alone": "Füge nur den Gemini-Schlüssel ein",
+  "Gemini key saved on the car": "Gemini-Schlüssel im Auto gespeichert",
+  "A Gemini API key pasted here lets the car summarize videos (RideTube, Comments, Summary). It stays on the car.": "Ein hier eingefügter Gemini-API-Schlüssel lässt das Auto Videos zusammenfassen (RideTube, Kommentare, Zusammenfassung). Er bleibt im Auto."
  },
  "es": {
   "RideTube remote": "Mando de RideTube",
@@ -117,7 +126,10 @@
   "Type a search (at most 200 characters)": "Escribe una búsqueda (200 caracteres como máximo)",
   "Not allowed": "No permitido",
   "RideTube is not open on the car": "RideTube no está abierto en el coche",
-  "Too fast: wait a moment": "Demasiado rápido: espera un momento"
+  "Too fast: wait a moment": "Demasiado rápido: espera un momento",
+  "Paste the Gemini key alone": "Pega solo la clave de Gemini",
+  "Gemini key saved on the car": "Clave de Gemini guardada en el coche",
+  "A Gemini API key pasted here lets the car summarize videos (RideTube, Comments, Summary). It stays on the car.": "Una clave de API de Gemini pegada aquí permite al coche resumir vídeos (RideTube, Comentarios, Resumen). Se queda en el coche."
  },
  "it": {
   "RideTube remote": "Telecomando RideTube",
@@ -147,7 +159,10 @@
   "Type a search (at most 200 characters)": "Scrivi una ricerca (al massimo 200 caratteri)",
   "Not allowed": "Non consentito",
   "RideTube is not open on the car": "RideTube non è aperto nell'auto",
-  "Too fast: wait a moment": "Troppo veloce: attendi un attimo"
+  "Too fast: wait a moment": "Troppo veloce: attendi un attimo",
+  "Paste the Gemini key alone": "Incolla solo la chiave Gemini",
+  "Gemini key saved on the car": "Chiave Gemini salvata nell'auto",
+  "A Gemini API key pasted here lets the car summarize videos (RideTube, Comments, Summary). It stays on the car.": "Una chiave API Gemini incollata qui permette all'auto di riassumere i video (RideTube, Commenti, Riassunto). Resta nell'auto."
  },
  "pt": {
   "RideTube remote": "Comando do RideTube",
@@ -177,7 +192,10 @@
   "Type a search (at most 200 characters)": "Escreva uma pesquisa (no máximo 200 caracteres)",
   "Not allowed": "Não permitido",
   "RideTube is not open on the car": "O RideTube não está aberto no carro",
-  "Too fast: wait a moment": "Demasiado rápido: aguarde um momento"
+  "Too fast: wait a moment": "Demasiado rápido: aguarde um momento",
+  "Paste the Gemini key alone": "Cole apenas a chave do Gemini",
+  "Gemini key saved on the car": "Chave do Gemini guardada no carro",
+  "A Gemini API key pasted here lets the car summarize videos (RideTube, Comments, Summary). It stays on the car.": "Uma chave de API do Gemini colada aqui permite ao carro resumir vídeos (RideTube, Comentários, Resumo). Fica no carro."
  },
  "ru": {
   "RideTube remote": "Пульт RideTube",
@@ -207,7 +225,10 @@
   "Type a search (at most 200 characters)": "Введите запрос (не больше 200 символов)",
   "Not allowed": "Не разрешено",
   "RideTube is not open on the car": "RideTube не открыт в машине",
-  "Too fast: wait a moment": "Слишком быстро: подождите немного"
+  "Too fast: wait a moment": "Слишком быстро: подождите немного",
+  "Paste the Gemini key alone": "Вставьте только ключ Gemini",
+  "Gemini key saved on the car": "Ключ Gemini сохранён в машине",
+  "A Gemini API key pasted here lets the car summarize videos (RideTube, Comments, Summary). It stays on the car.": "Ключ API Gemini, вставленный здесь, позволяет машине пересказывать видео (RideTube, Комментарии, Кратко). Он остаётся в машине."
  },
  "zh-CN": {
   "RideTube remote": "RideTube 遥控",
@@ -237,7 +258,10 @@
   "Type a search (at most 200 characters)": "请输入搜索内容（最多 200 个字符）",
   "Not allowed": "不允许",
   "RideTube is not open on the car": "RideTube 没有在车上打开",
-  "Too fast: wait a moment": "太快了：请稍等"
+  "Too fast: wait a moment": "太快了：请稍等",
+  "Paste the Gemini key alone": "请只粘贴 Gemini 密钥",
+  "Gemini key saved on the car": "Gemini 密钥已保存在车上",
+  "A Gemini API key pasted here lets the car summarize videos (RideTube, Comments, Summary). It stays on the car.": "在此粘贴 Gemini API 密钥后，汽车即可总结视频（RideTube、评论、摘要）。密钥只保存在车上。"
  },
  "ko": {
   "RideTube remote": "RideTube 리모컨",
@@ -267,6 +291,9 @@
   "Type a search (at most 200 characters)": "검색어를 입력하세요(최대 200자)",
   "Not allowed": "허용되지 않음",
   "RideTube is not open on the car": "차에서 RideTube가 열려 있지 않습니다",
-  "Too fast: wait a moment": "너무 빠릅니다: 잠시 기다리세요"
+  "Too fast: wait a moment": "너무 빠릅니다: 잠시 기다리세요",
+  "Paste the Gemini key alone": "Gemini 키만 붙여 넣으세요",
+  "Gemini key saved on the car": "Gemini 키가 차에 저장되었습니다",
+  "A Gemini API key pasted here lets the car summarize videos (RideTube, Comments, Summary). It stays on the car.": "여기에 Gemini API 키를 붙여 넣으면 차에서 동영상을 요약할 수 있습니다(RideTube, 댓글, 요약). 키는 차에만 저장됩니다."
  }
 }

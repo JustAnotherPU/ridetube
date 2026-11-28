@@ -31,6 +31,11 @@ the car, over the car's own internet connection:
   skips a segment, a video or a chapter, or goes to a related video.
 - Search, channel pages, chapters, the video quality and fill or fit for the picture.
 - Skip segments from [SponsorBlock](https://sponsor.ajay.app) (sponsors, self-promotion, intros and similar).
+- **Comments** (top right in the player) opens a pane on the right of the screen, as in the YouTube app: the video's
+  Top comments beside the picture, and a **Summary** tab where Google's Gemini sums up the video with its key moments
+  (press one to jump there). Summaries use your own Gemini API key, free at
+  [Google AI Studio](https://aistudio.google.com/apikey): paste it on the Phone remote page (the pane shows a QR code
+  to get one). The key stays on the car and goes only to Google's Gemini API. Not while driving: the podcast view has no pane.
 - The sound plays through the car's own media player.
 - While driving, the picture is replaced by a podcast view (title, progress, controls) and the sound plays on.
   The picture comes back when the car is parked again.
@@ -107,6 +112,11 @@ One car only so far. Reports from other cars are welcome in the issues.
 
 ## Known limits
 
+- Comments and summaries (0.7.0): the comments come from YouTube's web API as yt-dlp reads them, so a YouTube
+  change can break them until a RideTube update. Gemini watches the public video itself: private, members-only and
+  age-restricted videos get no summary, and on Gemini's free tier summaries count against 8 hours of YouTube video a
+  day. The pane needs the full-screen player (the kit running the screen); where the HMI runs the screen it isn't offered.
+
 - yt-dlp breaks now and then when YouTube changes. With "Update yt-dlp by itself" on (the default), the service
   fetches the newest yt-dlp release on the car, checked against the release's sha256 sums, daily and after a play
   fails; off, a fixed RideTube release brings a new yt-dlp (see `native/jap-ridetube-d/README.md`, "Updating
@@ -149,8 +159,8 @@ One car only so far. Reports from other cars are welcome in the issues.
 
 ```sh
 node kit/tools/test_runtime.js && node kit/tools/test_life.js && node kit/tools/test_parked.js \
-  && node kit/tools/test_qr.js
-(cd native/jap-ridetube-d && node test/test_ytd.js && node test/test_thumb.js && python3.12 -I test/test_ytfetch.py)
+  && node kit/tools/test_qr.js && node kit/tools/test_pane.js
+(cd native/jap-ridetube-d && node test/test_ytd.js && node test/test_pane.js && node test/test_thumb.js && python3.12 -I test/test_ytfetch.py)
 (cd native/ytdec && make test && make target)     # make target needs Docker
 node tools/test_sequences.js --seed 1     # command sequences against the service (stop, quality, pause, seek during a start)
 tools/check_node8.sh     # the car runs ytd.js and the app on Node 8: node --check in the node:8 image (Docker)

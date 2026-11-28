@@ -16,6 +16,8 @@ const crypto = require('crypto');
 const cp = require('child_process');
 const readline = require('readline');
 const proxy = require('./proxy.js');
+const { Comments } = require('./comments.js');
+const { Gemini, KEY_RE: GEMINI_KEY_RE } = require('./gemini.js');
 
 const ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const isVid = (id) => typeof id === 'string' && ID_RE.test(id);   // (String(['x...']) would pass ID_RE, then break path.join)
@@ -26,13 +28,13 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.5.8';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.6.0';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
-const BUILT = '2026-11-26';
+const BUILT = '2026-11-28';
 // what `hello` says this build answers for real. The frozen names: health, related, hist (feed hist|liked), ytdlp,
 // remote, proxy, stream, download (library, download, remove, auto_download). A package adds its name here (through the integrator) once its command works
-const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop'];
+const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary'];
 const LANG_RE = /^[a-z]{2}$/, REGION_RE = /^[A-Z]{2}$/;   // hello's lang ("ru") and region ("RU")
 // the log relay (send_logs posts <REPORT_URL>/v1/report): the only place reports go. MGU_YT_REPORT_URL or opts.reportUrl override it
 const REPORT_URL = 'https://ridetube-logs.ridetube-relay.workers.dev';
@@ -1310,7 +1312,7 @@ function redactLog(text, k, salt, cacheDir) {
     s = s.replace(/(\bnetwork: through \w+ |\bproxy )(\[[0-9a-f:.]+\]|[^\s:\[\]]+):\d{1,5}\b/gi, '$1[proxy]');
     // tokens, cookies, e-mails
     s = s.replace(/\b(Bearer|OAuth)\s+[\w.~+\/-]+=*/gi, '$1 [secret]')
-        .replace(/\bya29\.[\w.-]+/g, '[secret]').replace(/\b1\/\/[\w.-]{20,}/g, '[secret]')
+        .replace(/\bya29\.[\w.-]+/g, '[secret]').replace(/\bAIza[0-9A-Za-z_-]{35}\b/g, '[secret]').replace(/\b1\/\/[\w.-]{20,}/g, '[secret]')
         .replace(/\b((?:access_token|refresh_token|device_code|user_code|client_secret|id_token)["']?\s*[:=]\s*["']?)[^"'&\s,;}]+/gi, '$1[secret]')
         .replace(/\b(Set-Cookie|Cookie)\b\s*[:=].*/gi, '$1: [secret]')
         .replace(/\b(SAPISID|APISID|HSID|SSID|SID|LOGIN_INFO|VISITOR_INFO1_LIVE|YSC|__Secure-[\w-]+)=[^;\s"']+/g, '$1=[secret]')
@@ -1423,9 +1425,14 @@ function Daemon(o) {
     this.rc = new (require('./remote.js').Remote)(this.opts, {
         log: this.log, emit: (o) => this.emit(o), hasApp: () => !!this.client, shared: () => this.sockShared(), idRe: ID_RE,
         uid: () => this.remoteUid(),
+        geminiKey: (key) => this.geminiKey(key),
         status: () => ({ state: this.state, id: this.cur ? this.cur.id : null, title: this.cur ? this.cur.title : null, elapsed: this.elapsed, total: this.total })
     });
     this.account = new Account(this.opts, (o) => this.emit(o), () => tvClient(this.hl, this.gl));
+    // 0.6.0: the player's side pane. Both go out as the fetch uid, through ytRequest as everything else
+    const request = (m, u, h, b, t) => this.opts.ytRequest(m, u, h, b, t);
+    this.comments = new Comments(request, this.log);
+    this.gemini = new Gemini({ file: path.join(this.opts.stateDir, 'gemini.json'), request: request, log: this.log });
 }
 // the fetch uid (picked on first need; none: an error naming why, never a crash)
 Daemon.prototype.uid = function () {
@@ -2043,6 +2050,9 @@ Daemon.prototype.onLine = function (line) {
     case 'hello': return this.hello(m);
     case 'health': return this.health();
     case 'related': return this.related(m.id);
+    case 'comments': return this.commentsCmd(m.id, m.more);   // 0.6.0
+    case 'summary': return this.summary(m.id);
+    case 'gemini': return this.geminiCmd(m.forget);
     case 'remote': return this.remote(m.on, m.lang);   // 0.4.1
     case 'proxy': return this.proxy(m.mode);
     case 'library': return this.sendLibrary();   // 0.5.0
@@ -2094,6 +2104,38 @@ Daemon.prototype.related = async function (id) {
     Object.keys(c).forEach((x) => { if (Date.now() - c[x].t >= RELATED_KEEP) delete c[x]; });   // old ones go: no unbounded map
     c[key] = { t: Date.now(), g: g, items: items };
     return this.emit({ ev: 'related', id: id, items: items });
+};
+// `comments` {id, more?} -> comments{id, items, count, more} (comments.js: the WEB client's comment section, Top
+// comments, anonymous; kept 10 min for the video and language; more: the next page added) or comments{id, error}
+// (`bad id`, `comments off`, `comments offline`)
+Daemon.prototype.commentsCmd = function (id, more) {
+    const v = String(id);
+    return this.comments.get(v, more === true, this.hl, this.gl).then((a) => this.emit(Object.assign({ ev: 'comments' }, a)),
+        (e) => this.emit({ ev: 'comments', id: v, error: e.message }));
+};
+// `summary` {id} -> summary{id, text, points: [[ms, text]], model} (gemini.js: the user's Gemini key, the video's public
+// URL; in the app's language; kept 6 h) or summary{id, error} (`no key`, `key refused`, `quota`, `summary offline`,
+// `summary failed`, `bad id`)
+Daemon.prototype.summary = function (id) {
+    const v = String(id), c = this.cur && this.cur.id === v ? this.cur : null;
+    const meta = c ? { title: c.title, channel: (readMeta(c.dir, v) || {}).channel } : null;
+    return this.gemini.summary(v, meta, this.hl).then((a) => this.emit(Object.assign({ ev: 'summary' }, a)),
+        (e) => this.emit({ ev: 'summary', id: v, error: e.message }));
+};
+// `gemini` {forget?} -> gemini{key}: whether a Gemini key is kept; forget true deletes it first
+Daemon.prototype.geminiCmd = function (forget) {
+    if (forget === true) {
+        try { this.gemini.forget(); this.log('gemini: key removed'); } catch (e) { this.log('gemini: ' + e.message); }
+    }
+    return this.emit({ ev: 'gemini', key: this.gemini.has() });
+};
+// the phone remote's page got a Gemini key (remote.js checked it, root checks again): kept, the app told
+Daemon.prototype.geminiKey = function (key) {
+    if (!GEMINI_KEY_RE.test(String(key))) throw new Error('not a Gemini API key');
+    try { if (!fs.existsSync(this.opts.stateDir)) mkdirp(this.opts.stateDir); } catch (e) { /* save says */ }
+    this.gemini.save(key);
+    this.log('gemini: key saved');
+    this.emit({ ev: 'gemini', key: true, saved: true });
 };
 // `remote` {on} -> remote{on, url, expires} (remote.js; on not a bool: only the state). WP9, 0.4.1
 Daemon.prototype.remote = function (on, lang) { return this.rc.set(on, lang); };
@@ -2437,6 +2479,7 @@ Daemon.prototype.known = function () {
         else if (o && typeof o === 'object') Object.keys(o).forEach((key) => { if (key !== 'timer') walk(o[key]); });
     };
     walk(readJson(this.opts.accountFile));
+    walk(readJson(path.join(this.opts.stateDir, 'gemini.json')));
     walk(this.account.cred);
     walk(this.account.pending);
     // the Store's proxy: its host, user name and password (raw and as written in a URL) stay out of reports

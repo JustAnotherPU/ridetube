@@ -1,5 +1,19 @@
 # Changelog
 
+## App 0.7.0 and service 0.6.0
+
+Comments and a Gemini summary beside the video, as in the YouTube app.
+
+- **Comments**, top right in the player, opens a pane on the right of the screen. The video shrinks to the left and keeps playing. Press Comments again, Close, or push the controller left to close the pane.
+- The Comments tab shows the video's Top comments: who wrote it (the channel's own comments marked), when, the text, likes and replies. More comments loads the next page. A finger drags the list, and turning the knob on it scrolls.
+- The Summary tab asks Google's Gemini to sum up the video in a few sentences, then lists its key moments. Press a moment and the video jumps there; the one playing is lit.
+- Summaries need your own Gemini API key, free at aistudio.google.com/apikey. Paste it on the Phone remote page: a key pasted alone is kept on the car (root only, 0600), never searched for and never logged, and goes only to Google's Gemini API. The Summary tab shows a QR code to get one, and Remove the Gemini key (pressed twice) deletes it.
+- Gemini reads the public video itself. Only the video's watch URL, its title, its channel and the app's language go to Google. Private, members-only and age-restricted videos get no summary.
+- Not while driving: the podcast view has no pane. With the pane open, Quality, Zoom and Repeat wait for it to close, and the top buttons drop their labels.
+- The pane needs service 0.6.0 (caps `comments` and `summary`). With an older service the Comments control doesn't show.
+- Translated into all the app's languages, the phone remote page too.
+- Service: `comments`, `summary` and `gemini` commands (`native/jap-ridetube-d/README.md`), in `comments.js` and `gemini.js`, with their own tests (`test/test_pane.js`, `kit/tools/test_pane.js`).
+
 ## App 0.6.7 and service 0.5.8
 
 Repeat for a music video on repeat, and RideTube in Korean.

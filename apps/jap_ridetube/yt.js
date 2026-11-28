@@ -9,6 +9,7 @@
  *                         hello{app,lang,region?}: on connect, after the rest; the service's caps come back
  *                         health (cap health), related{id} (cap related)
  *                         library, download{id,meta,quality}, remove{id}, auto_download{max} (cap download)
+ *                         comments{id,more?} (cap comments), summary{id}, gemini{forget?} (cap summary): the player's pane
  *          Daemon -> app: (a played video is deleted from the car once stopped; a download stays until removed and
  *                         plays with no network)
  *                         results{q,items:[{id,title,channel,duration_s,meta?}]} thumb{id,w,h,rgba(base64)}: 160x90 or 320x180
@@ -28,6 +29,8 @@
  *                         health{key,ok,text} per check, then health{done:true}; related{id,items|error}
  *                         library{items:[{id,title,channel,duration_s,ready,pct?,error?,auto?}]}: the downloads, newest
  *                         first, on every change; auto_download{max}; error{msg,offline:true}: a play failed with no network
+ *                         comments{id,items:[{author,text,likes,when,replies,pinned,creator}],count,more|error}
+ *                         summary{id,text,points:[[ms,text]],model|error}; gemini{key,saved?}: a Gemini key is on the car
  *                         a tile may carry short:true (a Short: shown only with the Show Shorts setting)
  *          Thumbs are asked lazily (Model.wantThumb, from the screens' draw path): only for the tiles drawn.
  *          The daemon signs in itself (TV device sign-in) and keeps the tokens; none come here.
@@ -144,6 +147,9 @@ class Model {
         this.library = [];           // the downloads (cap download): [{id, title, channel, duration_s, ready, pct?, error?, auto?}]
         this.autoDl = 0;             // the auto-download setting (0: off), told to the daemon on every connect
         this.errorOffline = false;   // the last play error came with no network
+        this.comments = null;        // the player's pane (cap comments): {id, items, count, more, loading, error, t}
+        this.summary = null;         // its Summary tab (cap summary): {id, text, points, model, loading, error, t}
+        this.gemini = null;          // {key: bool, saved?}: whether the service keeps a Gemini key; null until asked
         this.rev = 0;                // bumped on every change the screens show
     }
     active() { return ACTIVE.indexOf(this.state) >= 0; }
@@ -156,6 +162,7 @@ class Model {
     relang(hi) {
         this.hi = hi;
         this.related = null;
+        this.comments = null; this.summary = null;   // (asked again in the new language when the pane shows)
         // a feed on its way was asked in the old language (the service answers it once): asked again when it comes
         Object.keys(this.feeds).forEach((w) => { if (this.feeds[w].loading) this.feeds[w].again = true; });
         this._changed();
@@ -277,6 +284,7 @@ class Model {
             if (this.can('ytdlp')) this.send({ cmd: 'ytdlp', auto: this.ytdlpAuto });   // the setting, once the service says it has it
             if (this.can('proxy')) this.send({ cmd: 'proxy', mode: this.storeProxy ? 'store' : 'off' });
             if (this.can('download')) { this.send({ cmd: 'library' }); this.send({ cmd: 'auto_download', max: this.autoDl }); }
+            if (this.can('summary')) this.send({ cmd: 'gemini' });
         } else if (m.ev === 'time') {
             if (typeof m.elapsed === 'number') this.elapsed = m.elapsed;
             if (typeof m.total === 'number') this.total = m.total;
@@ -572,6 +580,60 @@ class Model {
     remove(id) { return this.can('download') && isVid(id) ? this.send({ cmd: 'remove', id }) : false; }
     /** the auto-download setting (0, 3, 5, 10): kept for the next connect, told now when connected */
     setAutoDl(n) { this.autoDl = Number(n) || 0; return this.connected && this.can('download') ? this.send({ cmd: 'auto_download', max: this.autoDl }) : false; }
+
+    /* ---------- 0.7.0 (service 0.6.0, caps comments / summary): the player's side pane ---------- */
+    /** id's comments: asked once per video (more: the next page); an answer on its way is not asked again */
+    loadComments(id, more) {
+        if (!this.can('comments') || !isVid(id)) return false;
+        const c = this.comments;
+        if (c && c.id === id && (c.loading || (!more && !c.error) || (more && !c.more))) return false;
+        this.comments = more && c && c.id === id ? Object.assign({}, c, { loading: true, error: null })
+            : { id, items: [], count: '', more: false, loading: true, error: null, t: Date.now() };
+        this._changed();
+        if (this.send(Object.assign({ cmd: 'comments', id }, more ? { more: true } : {}))) return true;
+        this.comments.loading = false; this.comments.error = 'The RideTube service (jap-ridetube-d) is not running';
+        return false;
+    }
+    ev_comments(m) {
+        const c = this.comments;
+        if (!c || m.id !== c.id) return;                                         // another video's late answer
+        c.loading = false;
+        if (m.error) { c.error = String(m.error); return; }
+        const str = (x, n) => (typeof x === 'string' ? x.slice(0, n) : '');
+        c.error = null;
+        c.items = (Array.isArray(m.items) ? m.items : []).filter((x) => x && typeof x === 'object').slice(0, 200).map((x) => ({
+            author: str(x.author, 80), text: str(x.text, 1500), likes: str(x.likes, 12), when: str(x.when, 40), replies: str(x.replies, 12), pinned: x.pinned === true, creator: x.creator === true }));
+        c.count = str(m.count, 40);
+        c.more = m.more === true;
+    }
+    /** Gemini's summary of id (asked once per video; again after an error) */
+    summarize(id) {
+        if (!this.can('summary') || !isVid(id)) return false;
+        const s = this.summary;
+        if (s && s.id === id && (s.loading || !s.error)) return false;
+        this.summary = { id, text: '', points: [], model: null, loading: true, error: null, t: Date.now() };
+        this._changed();
+        if (this.send({ cmd: 'summary', id })) return true;
+        this.summary.loading = false; this.summary.error = 'The RideTube service (jap-ridetube-d) is not running';
+        return false;
+    }
+    ev_summary(m) {
+        const s = this.summary;
+        if (!s || m.id !== s.id) return;
+        s.loading = false;
+        if (m.error) { s.error = String(m.error); if (m.error === 'no key' && this.gemini) this.gemini.key = false; return; }
+        s.error = null;
+        s.text = typeof m.text === 'string' ? m.text.slice(0, 1200) : '';
+        s.points = (Array.isArray(m.points) ? m.points : []).filter((p) => Array.isArray(p) && typeof p[0] === 'number' && p[0] >= 0 && typeof p[1] === 'string').slice(0, 10);
+        s.model = typeof m.model === 'string' ? m.model : null;
+    }
+    ev_gemini(m) {
+        this.gemini = { key: m.key === true, saved: m.saved === true };
+        // a key just saved on the phone: a summary that failed for want of one is asked again
+        if (m.saved === true && this.summary && this.summary.error && this.summary.id) { const id = this.summary.id; this.summary = null; this.summarize(id); }
+    }
+    /** delete the Gemini key on the car */
+    forgetGemini() { if (this.summary) this.summary = null; return this.can('summary') ? this.send({ cmd: 'gemini', forget: true }) : false; }
 }
 
 /** "Élise Atelier" -> "elise atelier": what a channel search compares */

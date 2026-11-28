@@ -168,7 +168,7 @@ App → daemon (every `case` of `onLine` in `ytd.js`, no more, no fewer: `test_y
 
 | cmd | |
 |---|---|
-| `{"cmd":"hello","app":"0.4.0","lang":"ru","region":"RU"}` | → `hello` `{service, caps, clock?}`. `lang` (`^[a-z]{2}$`) and `region` (`^[A-Z]{2}$`) are optional; one that does not match is dropped (logged), never refused. Both hold for this connection only, kept for the `hl` / `gl` of its feed, search and related requests. `caps` lists only what this build really answers, from the frozen names `health`, `related`, `hist`, `ytdlp`, `remote`, `proxy`, `stream`, `download`; this build: `related`, `hist`, `health`, `remote`, `ytdlp`, `download`, `proxy`, and `stream` where the videos go to RAM (below, "Videos in RAM"). A service older than 0.4.0 answers `error` `unknown cmd hello`: the app reads that as no caps |
+| `{"cmd":"hello","app":"0.4.0","lang":"ru","region":"RU"}` | → `hello` `{service, caps, clock?}`. `lang` (`^[a-z]{2}$`) and `region` (`^[A-Z]{2}$`) are optional; one that does not match is dropped (logged), never refused. Both hold for this connection only, kept for the `hl` / `gl` of its feed, search and related requests. `caps` lists only what this build really answers, from the frozen names `health`, `related`, `hist`, `ytdlp`, `remote`, `proxy`, `stream`, `download`, `loop`, `comments`, `summary`; this build: `related`, `hist`, `health`, `remote`, `ytdlp`, `download`, `proxy`, `loop`, `comments`, `summary`, and `stream` where the videos go to RAM (below, "Videos in RAM"). A service older than 0.4.0 answers `error` `unknown cmd hello`: the app reads that as no caps |
 | `{"cmd":"status"}` | → `state` (and `time` when known) |
 | `{"cmd":"search","q":".."}` | → `results` (InnerTube), or `error` `empty search` / `search offline` |
 | `{"cmd":"thumb","id":".."}` | → `thumb` (cache `thumb.rgba` first, else `thumb.js` on the car; nothing if neither works, or if the length is neither 57600 nor 230400) |
@@ -193,6 +193,9 @@ App → daemon (every `case` of `onLine` in `ytd.js`, no more, no fewer: `test_y
 | `{"cmd":"send_logs","app":"0.4.0"}` | the recent log and the health check's lines, redacted, to the log relay (below, "Log reports") → `logs_sent` or `logs_error`; a second one while one is on its way is ignored |
 | `{"cmd":"health"}` | 0.4.0, cap `health`: → one `{"ev":"health","key","ok","text"}` per check as each one ends, then `{"ev":"health","done":true}`, all within about 8 s. The 12 keys: `service`, `node`, `node22`, `python`, `ytdlp`, `uid`, `lease`, `dns`, `tls`, `free`, `audio`, `socket` (`ytdlp`, `dns` and `tls` from `ytfetch.py check --json`, run as the fetch uid). Every key is answered; a check that could not run says `not checked: <why>`. `text` is one short line with no address (IP, MAC), video id or title |
 | `{"cmd":"related","id":".."}` | 0.4.0, cap `related`: → `{"ev":"related","id","items":[item]}` (the TVHTML5 watch-next tiles, the video itself left out, ≤ 100; kept 10 min per video and language) or `{"ev":"related","id","error"}` (`bad id`, `related offline`) |
+| `{"cmd":"comments","id":"..","more":bool}` | 0.6.0, cap `comments`: → `{"ev":"comments","id","items":[comment],"count","more"}` or `{"ev":"comments","id","error"}` (`bad id`, `comments off`: turned off or none yet, `comments offline`). `comments.js`: YouTube's comment section through InnerTube `next` with the WEB client, anonymous, Top comments, as yt-dlp reads it; `count` the header's text (`"1,234 Comments"`, `""` when none), `more` whether a next page exists. Kept 10 min for the video and hello's language; `more: true` adds the next page to the kept ones (≤ 200). A comment is `{author, text, likes, when, replies, pinned, creator}`: YouTube's own words (`likes` `"1.2K"`, `replies` `"14"`, `""` when none), `text` ≤ 1500 characters |
+| `{"cmd":"summary","id":".."}` | 0.6.0, cap `summary`: → `{"ev":"summary","id","text","points":[[ms,text]],"model"}` or `{"ev":"summary","id","error"}` (`no key`, `key refused`, `quota`, `summary offline`, `summary failed`, `bad id`). `gemini.js`: the user's own Gemini API key (below, "Gemini") and the video's public watch URL to `generativelanguage.googleapis.com` (`generateContent`, YouTube URL input, low media resolution, a JSON schema), the title and channel of the video playing, in hello's language; `gemini-flash-latest`, then `gemini-3.5-flash`, `gemini-2.5-flash` when one is gone (404). 2 to 4 sentences and up to 10 key moments, sorted; kept 6 h per video and language |
+| `{"cmd":"gemini","forget":bool}` | 0.6.0, cap `summary`: → `{"ev":"gemini","key":bool}`, whether a Gemini key is kept; `forget` true deletes it first |
 | `{"cmd":"ytdlp","auto":bool}` | 0.4.1, cap `ytdlp` (WP6): `auto` optional (sets the self-update on or off, kept in `state/ytdlp.json`) → `{"ev":"ytdlp","auto","version","bundled","checking"}`, also after each look for a newer yt-dlp (above, "On the car, between releases"). `version`: the yt-dlp fetches use; `bundled`: `ytdlp.pyz`'s, known after the first look |
 | `{"cmd":"remote","on":bool,"lang"?}` | 0.4.1, cap `remote` (WP9): the phone remote on or off (below, "Phone remote"); `lang` the app's language for the phone page (`en fr nl de es it pt ru zh-CN`, anything else: `en`) → `{"ev":"remote","on","url","expires"}`: `url` `http://<hotspot address>:8471/#<token>` while on and the hotspot has an address, else null; `expires` the seconds left; `error` (with `on` false) when it could not be turned on. `on` not a bool: only that event. Off by default; off again after 1 hour with no phone action, when the app goes away, when its server stops and at exit |
 | `{"cmd":"library"}` | 0.5.0, cap `download`: → `library` (below) |
@@ -238,6 +241,8 @@ Daemon → app:
   Popular...), as `feed`.
 - `{"ev":"playlists",..}`, `{"ev":"playlist",..}`, `{"ev":"logs_sent",..}`, `{"ev":"logs_error",..}`: below.
 - 0.4.0 / 0.4.1, cap-gated: `{"ev":"health",..}`, `{"ev":"related",..}`, `{"ev":"ytdlp",..}` (shapes in the table).
+- 0.6.0, cap `comments` / `summary`: `{"ev":"comments",..}`, `{"ev":"summary",..}` (shapes in the table); `{"ev":"gemini","key":bool}`, the
+  answer to `gemini`, and `{"ev":"gemini","key":true,"saved":true}` when the phone remote's page has just saved a key.
 - 0.5.3, cap `proxy`: `{"ev":"proxy","mode":"store|off","store":bool}`, the answer to `proxy` and whenever a proxy is set or cleared in the Store (the table).
 - 0.4.1: `{"ev":"remote","on","url","expires"}` (above); `{"ev":"remote_do","do":"search|play","q"|"id"}`: a phone action
   the app carries out itself (the parked rule and the screen stay the app's): `q` a search (≤ 200 characters), `id` a
@@ -471,8 +476,8 @@ JSON block of the page that its script reads. The trust boundaries:
   right token always passes; an address with 10 wrong tokens gets 429 for wrong or missing ones until the remote is off. Bodies: JSON only, 16 KiB at most; the text 2 KiB,
   a search 200 characters; a link must be a YouTube video link (parsed to its id), any other link is refused.
 - **The web uid to root.** The child reaches the daemon only through `/run/jap-ridetube-d/remote.sock` (made 0600
-  under umask, then `<web uid>:root`), separate from `ctl.sock` and handled by its own three-command allowlist:
-  `search`, `play`, `status`. Root checks the id (`ID_RE`) and the query again; nothing else (auth, sign_out, feed,
+  under umask, then `<web uid>:root`), separate from `ctl.sock` and handled by its own four-command allowlist:
+  `search`, `play`, `status`, `gemini_key` (0.6.0). Root checks the id (`ID_RE`), the query and the key again; nothing else (auth, sign_out, feed,
   positions, send_logs, stop...) is answered. `status` gives the state, id, title and times only. A phone action less
   than 1 s after the last one is refused (each search costs a fetch). Queries lose control characters, zero-width and
   direction marks (they end up in the HMI's recent-search labels).
@@ -480,9 +485,23 @@ JSON block of the page that its script reads. The trust boundaries:
   200 characters) and carries it out as a tap would (the parked rule, the screen).
   The remote cannot be turned on while `ctl.sock` is shared with every app (else any app could open the port).
 
+## Gemini (0.6.0, `gemini.js`)
+
+The player's Summary tab asks Google's Gemini to summarize the video, with the user's own Gemini API key (free at
+https://aistudio.google.com/apikey; the free tier counts 8 hours of YouTube video a day). The key is typed nowhere on the
+car: pasted alone on the phone remote's page (`AIza` and 35 letters, digits, `-` or `_`, the whole text), it goes to
+root as `gemini_key` (the server sends it nowhere else: never a search, never `remote_do`), root keeps it in
+`state/gemini.json` (root's, 0600, written as the account is) and the app hears only `{"ev":"gemini","key":true}`.
+It leaves the car only in the `x-goog-api-key` header of requests to `generativelanguage.googleapis.com`, made as the
+fetch uid like every other request (the fetch helper gets it on its stdin, never in argv); it is never logged, and log
+reports leave it out (a report secret, and any `AIza...` text). What Gemini gets: the video's public watch URL (Gemini
+reads the video itself), its title and channel, and the app's language. `gemini` `forget` (the app's Summary tab,
+"Remove the Gemini key") deletes the file. A private, members-only or age-restricted video gives `summary failed`.
+
 ## Build and test
 
     node test/test_ytd.js           # fake someip, fake ytdec, fake fetcher, fake youtube.com, fake nft (the phone remote)
+    node test/test_pane.js          # 0.6.0: comments.js (both answer shapes), gemini.js (key, models, errors), the commands, the phone's key
     node test/test_thumb.js         # Node 22+: ffmpeg-made JPEGs (baseline, resampled, progressive via jpegtran); online part skipped offline
     python3.12 -I test/test_ytfetch.py   # ffmpeg fixtures, local Range server (head MP4, ranged == one stream); online part skipped offline
     node test/test_proxy.js         # the Store's proxy: parse, conf, env, CONNECT and SOCKS5 tunnels, fail closed

@@ -14,6 +14,7 @@ export SOURCE_DATE_EPOCH   # ytdlp.pyz entries and the tool kit share one timest
 sh "$here/tools/build_pyz.sh" "$py"
 [ -f "$here/vendor/jpeg-js/decoder.js" ] || sh "$here/tools/vendor_jpeg.sh"
 node "$here/test/test_ytd.js" >/dev/null
+node "$here/test/test_pane.js" >/dev/null
 node "$here/test/test_thumb.js" >/dev/null
 "$py" -I "$here/test/test_ytfetch.py"
 node "$here/test/test_proxy.js" >/dev/null

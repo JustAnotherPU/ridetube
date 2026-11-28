@@ -2516,8 +2516,8 @@ async function main() {
     });
 
     await t('hello: service version and caps; lang / region kept for the connection; a bad one dropped, never refused', async () => {
-        const FROZEN = ['health', 'related', 'hist', 'ytdlp', 'remote', 'proxy', 'stream', 'download', 'loop'];
-        assert.deepStrictEqual(CAPS, ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop'], 'what of the protocol answers for real (WP1: related, hist; WP4: health; WP9: remote; WP6: ytdlp; 0.5.0: download; 0.5.3: proxy, store or off; 0.5.8: loop)');
+        const FROZEN = ['health', 'related', 'hist', 'ytdlp', 'remote', 'proxy', 'stream', 'download', 'loop', 'comments', 'summary'];
+        assert.deepStrictEqual(CAPS, ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary'], 'what of the protocol answers for real (WP1: related, hist; WP4: health; WP9: remote; WP6: ytdlp; 0.5.0: download; 0.5.3: proxy, store or off; 0.5.8: loop; 0.6.0: comments, summary)');
         assert.ok(CAPS.every((x) => FROZEN.indexOf(x) >= 0), 'caps only from the frozen names');
         c.clear();
         c.send({ cmd: 'hello', app: '0.4.0', lang: 'ru', region: 'RU' });
@@ -4226,6 +4226,22 @@ async function main() {
             assert.strictEqual((await req('GET', '/api/state', { token: token })).status, 404, 'no other path');
             await sleep(100);
             assert.deepStrictEqual(app.evs.filter((x) => x.ev === 'remote_do'), [], 'nothing reached the app');
+        });
+
+        await t('0.6.0 send: a Gemini key alone is kept by root (gemini_key), never a search; a key inside other words is refused', async () => {
+            app.clear();
+            const KEY = 'AIza' + 'SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q';
+            await sleep(1100);   // (the last phone action: 1 s apart)
+            const a = await req('POST', '/api/send', { token: token, body: { text: '  ' + KEY + '\n' } });
+            assert.deepStrictEqual([a.status, a.json], [200, { ok: true, did: 'gemini_key' }]);
+            assert.deepStrictEqual(await app.waitFor((x) => x.ev === 'gemini'), { ev: 'gemini', key: true, saved: true });
+            assert.strictEqual(dr.gemini.key(), KEY);
+            const b = await req('POST', '/api/send', { token: token, body: { text: 'search ' + KEY } });
+            assert.deepStrictEqual([b.status, b.json], [400, { error: 'Paste the Gemini key alone' }]);
+            await sleep(100);
+            assert.deepStrictEqual(app.evs.filter((x) => x.ev === 'remote_do'), [], 'never searched');
+            assert.ok(JSON.stringify(app.evs).indexOf(KEY) < 0, 'the key never reaches the app');
+            dr.gemini.forget();
         });
 
         await t('WP9 remote.sock: only search, play and status pass; root checks the id and the query again', async () => {

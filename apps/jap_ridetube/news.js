@@ -22,6 +22,11 @@ const NOTES = {
         'More videos play: VP9 is used when YouTube offers it',
         'Pausing in the first minute now stops the sound too',
     ],
+    '0.7': [
+        'Comments, top right in the player: the comments beside the video',
+        'Summary there: Gemini sums up the video, with its key moments',
+        'Summaries use your own free Gemini key, pasted on the Phone remote',
+    ],
 };
 const TITLE = 'What\'s new in RideTube {version}';
 
