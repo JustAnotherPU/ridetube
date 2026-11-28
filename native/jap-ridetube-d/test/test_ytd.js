@@ -2546,8 +2546,8 @@ async function main() {
     });
 
     await t('hello: service version and caps; lang / region kept for the connection; a bad one dropped, never refused', async () => {
-        const FROZEN = ['health', 'related', 'hist', 'ytdlp', 'remote', 'proxy', 'stream', 'download', 'loop', 'comments', 'summary'];
-        assert.deepStrictEqual(CAPS, ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary'], 'what of the protocol answers for real (WP1: related, hist; WP4: health; WP9: remote; WP6: ytdlp; 0.5.0: download; 0.5.3: proxy, store or off; 0.5.8: loop; 0.5.9: comments, summary)');
+        const FROZEN = ['health', 'related', 'hist', 'ytdlp', 'remote', 'proxy', 'stream', 'download', 'loop', 'comments', 'summary', 'ask'];
+        assert.deepStrictEqual(CAPS, ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask'], 'what of the protocol answers for real (WP1: related, hist; WP4: health; WP9: remote; WP6: ytdlp; 0.5.0: download; 0.5.3: proxy, store or off; 0.5.8: loop; 0.5.9: comments, summary, ask)');
         assert.ok(CAPS.every((x) => FROZEN.indexOf(x) >= 0), 'caps only from the frozen names');
         c.clear();
         c.send({ cmd: 'hello', app: '0.4.0', lang: 'ru', region: 'RU' });
@@ -2855,7 +2855,8 @@ async function main() {
         yt.next = (h, b) => ({ status: 200, body: JSON.stringify(b.continuation ? webComments(b.continuation === 'TOK-1' ? many : []) : webNext('TOK-1')) });
         c.send({ cmd: 'comments', id: id });
         const e = await c.waitFor((x) => x.ev === 'comments');
-        assert.deepStrictEqual(e.items[0], { a: '@a', t: 'First\nline two', l: '1.2K' }, 'trimmed, \\r dropped');
+        assert.deepStrictEqual(e.items[0], { a: '@a', t: 'First\nline two', l: '1.2K', r: '', w: '2 days ago' }, 'trimmed, \\r dropped; when');
+        assert.strictEqual(e.count, '', 'no comments panel: no count');
         assert.strictEqual(e.items.length, 40, 'at most 40 (the empty one left out)');
         assert.strictEqual(e.items[1].t.length, 600, 'at most 600 characters');
         const calls = ytCalls('/youtubei/v1/next');
@@ -2877,7 +2878,7 @@ async function main() {
         yt.next = () => ({ status: 200, body: JSON.stringify(webNext(null)) });
         c.clear();
         c.send({ cmd: 'comments', id: 'NoComments1' });
-        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'comments'), { ev: 'comments', id: 'NoComments1', items: [] }, 'comments turned off: none');
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'comments'), { ev: 'comments', id: 'NoComments1', items: [], count: '' }, 'comments turned off: none');
         yt.next = () => Promise.reject(new Error('ENETUNREACH'));
         c.clear();
         c.send({ cmd: 'comments', id: 'Offline0001' });
@@ -3024,6 +3025,64 @@ async function main() {
         if (was) fs.writeFileSync(af, was, { mode: 0o600 }); else fs.unlinkSync(af);
         c.send({ cmd: 'hello', app: '0.4.0' });
         await waitUntil(() => d.hl === null);
+    });
+
+    await t('ask: YouTube\'s Ask on the account: /next\'s panel (title, warning, "Ask Gemini", chips) then a chip -> get_panel (text, moments with their ms, videos, follow-ups); stale; signed out; noask; only counts logged', async () => {
+        const id = 'dQw4w9WgXcQ', af = d.opts.accountFile, was = fs.existsSync(af) ? fs.readFileSync(af) : null;
+        fs.writeFileSync(af, JSON.stringify({ cid: 'x', sec: 'y', access: 'ASK-ACCESS', refresh: 'R', exp: Date.now() + 1e7 }), { mode: 0o600 });
+        yt.calls.length = 0; logs.length = 0; d.askNow = null;
+        const chip = (cid, text, cont) => ({ id: cid, text: { content: text }, continuation: cont });
+        let chips = [chip('0597', 'Résume la vidéo', 'C-SUM'), chip('1597', 'Recommande du contenu', 'C-REL')];
+        const words = (t) => ({ youChatItemViewModel: { text: { content: t } } });
+        yt.next = () => ({ status: 200, body: JSON.stringify({ engagementPanels: [{ engagementPanelSectionListRenderer: {
+            content: { sectionListRenderer: { contents: [{ itemSectionRenderer: { contents: [words('Posez des questions sur cette vidéo')] } }, { chatItemViewModel: { content: { disclaimerItemViewModel: { linkfiedText: { content: 'Vérifiez les réponses.' } } } } }] } },
+            footer: { chatInputViewModel: { suggestedChips: { youChatItemViewModel: { chipsData: { chipData: chips } } },
+                promoButton: { lineRenderer: { items: [{ lineItemRenderer: { text: { runs: [{ text: 'Demander à ' }] } } }, { lineItemRenderer: { text: { runs: [{ text: 'Gemini' }] } } }] } } } } } }] }) });
+        const seek = (ms) => ({ commandContext: { onTap: { innertubeCommand: { seekToVideoTimestampCommand: { offsetFromVideoStartMilliseconds: String(ms) } } } } });
+        const moment = (t, ts, ms) => ({ transcriptSegmentViewModel: { attributedText: { content: t }, timestamp: ts, rendererContext: seek(ms) } });
+        const op = (v) => ({ insertItemSectionContent: { contents: [{ youChatItemViewModel: v }] } });
+        yt.panel = (h, b) => ({ status: 200, body: JSON.stringify({ continuationContents: { itemSectionContinuation: { contents: [{ youChatItemViewModel: { chipsData: { chipData: [chip('5', 'Who directed it?', 'C-WHO')] } } }] } },
+            onResponseReceivedCommand: { listMutationCommand: { operations: { operations: b.continuation === 'C-REL'
+                ? [op({ text: { content: 'Des vidéos proches :' } }), op({ videoResultsData: { videoShelf: { items: [tile('RELATEDVID1', 'TILE_CONTENT_TYPE_VIDEO', 'Related', 'Chan', '1:05')] } } })]
+                : [op({ videoMomentsData: { videoMoments: [moment('Un clip de 1987.', '0:00', 0), moment('Un milliard de vues.', '1:20', 80000)] } })] } } } }) });
+        c.clear();
+        c.send({ cmd: 'ask', id: id });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'ask'), { ev: 'ask', id: id, title: 'Posez des questions sur cette vidéo', note: 'Vérifiez les réponses.', foot: ['Demander à ', 'Gemini'], chips: ['Résume la vidéo', 'Recommande du contenu'] });
+        const nx = ytCalls('/youtubei/v1/next').pop();
+        assert.deepStrictEqual([nx.headers.Authorization, nx.body.videoId, nx.body.context.client.clientName], ['Bearer ASK-ACCESS', id, 'TVHTML5'], 'the account, the TV client');
+        c.clear();
+        c.send({ cmd: 'ask_chip', id: id, i: 0 });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'ask_answer'), { ev: 'ask_answer', id: id, i: 0, chips: ['Who directed it?'],
+            blocks: [{ text: 'Un clip de 1987.', ms: 0, ts: '0:00' }, { text: 'Un milliard de vues.', ms: 80000, ts: '1:20' }] });
+        assert.deepStrictEqual([ytCalls('get_panel').pop().body.continuation, ytCalls('get_panel').pop().headers.Authorization], ['C-SUM', 'Bearer ASK-ACCESS']);
+        c.clear();
+        c.send({ cmd: 'ask_chip', id: id, i: 0 });   // (the follow-ups replaced the chips: 0 is now "Who directed it?")
+        await c.waitFor((x) => x.ev === 'ask_answer');
+        assert.strictEqual(ytCalls('get_panel').pop().body.continuation, 'C-WHO', 'a follow-up');
+        c.clear();
+        c.send({ cmd: 'ask_chip', id: id, i: 7 });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'ask_answer'), { ev: 'ask_answer', id: id, error: 'stale' }, 'no such chip: the app asks again');
+        c.send({ cmd: 'ask_chip', id: 'OTHERVIDEO1', i: 0 });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'ask_answer' && x.id === 'OTHERVIDEO1'), { ev: 'ask_answer', id: 'OTHERVIDEO1', error: 'stale' }, 'another video\'s chips: stale');
+        c.clear();
+        c.send({ cmd: 'ask', id: id });
+        await c.waitFor((x) => x.ev === 'ask');
+        c.clear();
+        c.send({ cmd: 'ask_chip', id: id, i: 1 });
+        const rel = await c.waitFor((x) => x.ev === 'ask_answer');
+        assert.deepStrictEqual([rel.blocks[0], rel.blocks[1].videos.map((v) => [v.id, v.title, v.channel, v.duration_s])], [{ text: 'Des vidéos proches :' }, [['RELATEDVID1', 'Related', 'Chan', 65]]], 'videos as tiles');
+        chips = []; c.clear();
+        c.send({ cmd: 'ask', id: id });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'ask'), { ev: 'ask', id: id, error: 'noask' });
+        const all = logs.join('\n');
+        assert.ok(/ask: 2 chips/.test(all) && /ask: answer 2 blocks, 1 chips/.test(all) && /ask: not offered/.test(all) && !/1987|Résume|ASK-ACCESS/.test(all), all);
+        fs.unlinkSync(af); c.clear();
+        c.send({ cmd: 'ask', id: id });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'ask'), { ev: 'ask', id: id, error: 'signin' }, 'signed out');
+        c.send({ cmd: 'ask', id: 'bad' });
+        assert.strictEqual((await c.waitFor((x) => x.ev === 'ask' && x.id === 'bad')).error, 'bad id');
+        yt.panel = null; yt.next = null; d.askNow = null;
+        if (was) fs.writeFileSync(af, was, { mode: 0o600 });
     });
 
     await t('hl / gl from hello reach feeds, search and related; the Playlists page stays English; no hello: hl en, no gl; caps related + hist', async () => {

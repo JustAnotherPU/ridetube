@@ -255,9 +255,7 @@
   "Repeat off": "Répéter : non",
   "Repeat: play the video again when it ends": "Répéter : relancer la vidéo à la fin",
   "Comments": "Commentaires",
-  "Summary": "Résumé",
   "Remove key": "Retirer la clé",
-  "Summary by Gemini": "Résumé par Gemini",
   "Sign in to YouTube (in the menu) and Gemini sums up each video here, as in the YouTube app. Without an account: a free Gemini API key (aistudio.google.com/apikey) pasted on the Phone remote page.": "Connectez-vous à YouTube (dans le menu) et Gemini résume chaque vidéo ici, comme dans l'app YouTube. Sans compte : une clé API Gemini gratuite (aistudio.google.com/apikey) collée sur la page Télécommande par téléphone.",
   "Gemini is watching the video...": "Gemini regarde la vidéo...",
   "Gemini refused the key: paste a new one on the Phone remote page": "Gemini a refusé la clé : collez-en une nouvelle sur la page Télécommande par téléphone",
@@ -268,5 +266,9 @@
   "Loading comments...": "Chargement des commentaires...",
   "The comments could not be loaded - tap to try again": "Les commentaires n'ont pas pu être chargés - touchez pour réessayer",
   "No comments": "Aucun commentaire",
-  "{count} likes": "{count} j'aime"
+  "{count} likes": "{count} j'aime",
+  "Ask": "Demander",
+  "{count} replies": "{count} réponses",
+  "Summarize the video": "Résume la vidéo",
+  "Gemini could not answer - ask again": "Gemini n'a pas pu répondre - redemandez"
 }

@@ -254,9 +254,7 @@
   "Repeat off": "Herhalen uit",
   "Repeat: play the video again when it ends": "Herhalen: de video opnieuw afspelen als hij klaar is",
   "Comments": "Reacties",
-  "Summary": "Samenvatting",
   "Remove key": "Sleutel verwijderen",
-  "Summary by Gemini": "Samenvatting door Gemini",
   "Sign in to YouTube (in the menu) and Gemini sums up each video here, as in the YouTube app. Without an account: a free Gemini API key (aistudio.google.com/apikey) pasted on the Phone remote page.": "Meld je aan bij YouTube (in het menu) en Gemini vat elke video hier samen, zoals in de YouTube-app. Zonder account: een gratis Gemini API-sleutel (aistudio.google.com/apikey) geplakt op de pagina Telefoon als afstandsbediening.",
   "Gemini is watching the video...": "Gemini bekijkt de video...",
   "Gemini refused the key: paste a new one on the Phone remote page": "Gemini weigerde de sleutel: plak een nieuwe op de pagina Telefoon als afstandsbediening",
@@ -267,5 +265,9 @@
   "Loading comments...": "Reacties laden...",
   "The comments could not be loaded - tap to try again": "De reacties konden niet worden geladen - tik om opnieuw te proberen",
   "No comments": "Geen reacties",
-  "{count} likes": "{count} likes"
+  "{count} likes": "{count} likes",
+  "Ask": "Vragen",
+  "{count} replies": "{count} reacties",
+  "Summarize the video": "Vat de video samen",
+  "Gemini could not answer - ask again": "Gemini kon niet antwoorden - vraag het opnieuw"
 }

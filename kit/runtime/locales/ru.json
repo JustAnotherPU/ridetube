@@ -254,9 +254,7 @@
   "Repeat off": "Повтор: выкл",
   "Repeat: play the video again when it ends": "Повтор: воспроизводить видео заново после окончания",
   "Comments": "Комментарии",
-  "Summary": "Пересказ",
   "Remove key": "Удалить ключ",
-  "Summary by Gemini": "Пересказ от Gemini",
   "Sign in to YouTube (in the menu) and Gemini sums up each video here, as in the YouTube app. Without an account: a free Gemini API key (aistudio.google.com/apikey) pasted on the Phone remote page.": "Войдите в YouTube (в меню), и Gemini будет пересказывать здесь каждое видео, как в приложении YouTube. Без аккаунта: бесплатный ключ API Gemini (aistudio.google.com/apikey), вставленный на странице «Пульт на телефоне».",
   "Gemini is watching the video...": "Gemini смотрит видео...",
   "Gemini refused the key: paste a new one on the Phone remote page": "Gemini отклонил ключ: вставьте новый на странице «Пульт на телефоне»",
@@ -267,5 +265,9 @@
   "Loading comments...": "Загрузка комментариев...",
   "The comments could not be loaded - tap to try again": "Не удалось загрузить комментарии - нажмите, чтобы повторить",
   "No comments": "Нет комментариев",
-  "{count} likes": "{count} лайков"
+  "{count} likes": "{count} лайков",
+  "Ask": "Спросить",
+  "{count} replies": "Ответов: {count}",
+  "Summarize the video": "Кратко о видео",
+  "Gemini could not answer - ask again": "Gemini не смог ответить - спросите ещё раз"
 }

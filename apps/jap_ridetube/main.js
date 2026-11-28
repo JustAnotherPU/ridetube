@@ -712,19 +712,15 @@ mgu.run({
             wake(); changed();
         }
         setInterval(() => { try { batteryGuard(); } catch (e) { log.error('battery', e); } }, 1000);
-        // the side pane (caps comments, summary): Gemini's summary or the top comments right of the video, its own
-        // button in the player's top bar; shown only where the picture is (never in podcast mode). paneTop: the first
-        // line shown; paneBody: its text's place in the last frame (overlay px), paneDrag: a finger scrolling it
-        // sumAt: {id, t}: when the summary of id may be asked (a paid ask per video: never for a video skipped past)
-        let paneOn = false, paneTab = null, paneTop = 0, paneBody = null, paneDrag = null, sumAt = null;
-        const SUM_DWELL_MS = 10000;
-        const canPane = () => model.can('comments') || model.can('summary');
-        const paneShown = () => paneOn && mode === 'player' && !!model.id && canPane() && !noVideo();
-        function togglePane() {
-            paneOn = !paneOn; paneTop = 0;
-            if (paneOn) sumAt = { id: model.id, t: 0 };   // (opened: asked now)
-            if (paneOn && !paneTab) paneTab = model.sumReady() && model.can('summary') ? 'summary' : 'comments';
-        }
+        // the side pane right of the video, as YouTube's TV apps: paneMode 'comments' (cap comments: the top comments) or
+        // 'ask' (caps ask, summary: Gemini's Ask), each its own button in the player's top bar (pressed again: closed);
+        // shown only where the picture is (never in podcast mode). paneTop: the first line shown; paneBody: its text's
+        // place in the last frame (overlay px), paneDrag: a finger scrolling it. Nothing paid is asked by itself: a
+        // summary on the user's Gemini key only when its question is tapped
+        let paneMode = null, paneTop = 0, paneBody = null, paneDrag = null;
+        const canPane = (m) => (m === 'ask' ? model.can('ask') || model.can('summary') : model.can('comments'));
+        const paneShown = () => !!paneMode && mode === 'player' && !!model.id && canPane(paneMode) && !noVideo();
+        function togglePane(m) { paneMode = paneMode === m ? null : m; paneTop = 0; }
         let ovUntil = 0, qrUntil = 0, qrAt = 0;   // qrUntil: the On phone QR card shows until then; qrAt: the time it links to
         function wake() { ovUntil = Date.now() + OVERLAY_MS; dirty = true; kick(); }
         // the overlay's -10 s / +10 s (#18): a tap (finger or controller press) seeks 10 s; held SKIP_HOLD_MS the
@@ -1402,9 +1398,9 @@ mgu.run({
          * the page's px (dx, dy). Hidden, the same keys cover the whole screen and only show it again (the
          * controller stays on its key, so a turn or a press wakes it; a tap anywhere too).
          */
-        const OVK = ['ov:back', 'ov:notes', 'ov:qr', 'ov:close', 'ov:repeat', 'ov:rw', 'ov:play', 'ov:ff', 'ov:q', 'ov:zoom', 'ov:bar'];
+        const OVK = ['ov:back', 'ov:ask', 'ov:notes', 'ov:qr', 'ov:close', 'ov:repeat', 'ov:rw', 'ov:play', 'ov:ff', 'ov:q', 'ov:zoom', 'ov:bar'];
         const ovKeys = () => {
-            const k = OVK.filter((x) => (x !== 'ov:repeat' || canRepeat()) && (x !== 'ov:notes' || (canPane() && model.id)));
+            const k = OVK.filter((x) => (x !== 'ov:repeat' || canRepeat()) && (x !== 'ov:notes' || (canPane('comments') && model.id)) && (x !== 'ov:ask' || (canPane('ask') && model.id)));
             const q = k.indexOf('ov:qr');
             return model.can('download') && model.id ? k.slice(0, q).concat('ov:dl', k.slice(q)) : k;
         };
@@ -1569,18 +1565,19 @@ mgu.run({
                 cv.text(label, dlx - 42, by + 9, 24, sv && sv.error ? '#ff8a80' : '#ffffff', Object.assign({}, LIT, { align: 'right' }));
                 tright = dlx - 42 - lw - 24;
             }
-            // left of them, Comments: the side pane (Gemini's summary and the top comments), pink while open
-            if (model.id && canPane()) {
-                const base = model.can('download') ? tright : SW - 150 - 42 - cv.textWidth(translate('On phone'), 24, LIT) - 24, nx = base - 30;
-                ctl('ov:notes', nx, by, 30, togglePane, (c) => {
-                    const k = pane && c === '#ffffff' ? C.red : c;
-                    cv.strokeRoundRect(nx - 15, by - 14, 30, 22, 6, 3, k);
-                    cv.polyline([[nx - 6, by + 8], [nx - 9, by + 16], [nx + 2, by + 8]], 3, k);
-                });
-                const nt = translate('Comments');
-                cv.text(nt, nx - 42, by + 9, 24, pane ? C.red : '#ffffff', Object.assign({}, LIT, { align: 'right' }));
+            // left of them, Comments and Ask (the side pane's two modes), each pink while its pane is open
+            if (!model.can('download')) tright = SW - 150 - 42 - cv.textWidth(translate('On phone'), 24, LIT) - 24;
+            [['comments', 'ov:notes', 'Comments', (k, nx) => {
+                cv.strokeRoundRect(nx - 15, by - 14, 30, 22, 6, 3, k);
+                cv.polyline([[nx - 6, by + 8], [nx - 9, by + 16], [nx + 2, by + 8]], 3, k);
+            }], ['ask', 'ov:ask', 'Ask', (k, nx) => sparkle(cv, nx, by, 15, k)]].forEach(([m, key, label, glyph]) => {
+                if (!model.id || !canPane(m)) return;
+                const on = pane && paneMode === m, nx = tright - 30;
+                ctl(key, nx, by, 30, () => togglePane(m), (c) => glyph(on && c === '#ffffff' ? C.red : c, nx));
+                const nt = translate(label);
+                cv.text(nt, nx - 42, by + 9, 24, on ? C.red : '#ffffff', Object.assign({}, LIT, { align: 'right' }));
                 tright = nx - 42 - cv.textWidth(nt, 24, LIT) - 24;
-            }
+            });
             if (model.title) cv.text(fit(cv, model.title, 30, Math.min(SW - LX - 160, tright - LX - 96), LITB), LX + 96, by - 4, 30, '#ffffff', LITB);
             if (ch) cv.text(fit(cv, ch, 22, Math.min(SW - LX - 300, tright - LX - 96), LIT), LX + 96, by + 30, 22, '#cccccc', LIT);
             // top right, On phone: a QR code of the video's public link at this second
@@ -1717,96 +1714,185 @@ mgu.run({
             if (barT) barT();
             hmiIcons(cv);
         }
-        // the side pane at x0, w wide: its tabs (Summary, Comments: the caps the service has), a close button, then the
-        // text from paneTop; the knob turned on it or a finger moving it scrolls it, a tap on an error asks again
+        // the side pane at x0, w wide: its title and a close button, then its lines from paneTop (Ask: YouTube's "Ask
+        // Gemini" line under them); the knob turned on it or a finger moving it scrolls it, a tap on an error asks again
         const PANE_W = 500, PANE_LINE = 34;   // (of the 1600 the overlay has: the controls close up beside it)
-        let paneMemo = { k: null, lines: [] }, keyArmed = null;   // keyArmed: Remove key pressed once (its timer)
+        let paneMemo = { k: null, lines: [], anchor: -1 }, paneAnchor = -1, keyArmed = null, paneFrame = 0;   // keyArmed: Remove key pressed once (its timer)
         function drawPane(cv, x0, w, SH, tg, run, s) {
-            const tabs = [['summary', 'Summary'], ['comments', 'Comments']].filter((t) => model.can(t[0]));
-            if (!tabs.some((t) => t[0] === paneTab)) paneTab = tabs[0][0];
-            const id = model.id;
-            if (!sumAt || sumAt.id !== id) sumAt = { id, t: Date.now() + SUM_DWELL_MS };
-            const wantSum = paneTab === 'summary' && model.sumReady() && Date.now() >= sumAt.t;
-            if (paneTab === 'comments' || wantSum) model.loadNotes(id, paneTab);
+            const id = model.id, ask = paneMode === 'ask';
+            if (!ask) model.loadNotes(id, 'comments');
+            else if (model.auth.state === 'signed_in') model.loadAsk(id);   // (free: YouTube's own suggested questions)
+            const a = ask && model.ask && model.ask.id === id ? model.ask : null, cm = !ask && model.notes && model.notes.id === id ? model.notes.comments : null;
             cv.fillRect(x0, 0, w, SH, '#0f0f0ff4');
-            let tx = x0 + 24;
-            tabs.forEach(([k, label]) => {
-                const t = translate(label), tw = cv.textWidth(t, 24, LITB) + 48, on = paneTab === k, f = focusKey === 'ov:tab:' + k;
-                cv.roundRect(tx, 24, tw, 52, 26, f ? '#3ea6ff' : on ? '#f1f1f1' : C.ph);
-                cv.text(t, tx + tw / 2, 59, 24, on && !f ? '#0f0f0f' : '#ffffff', { literal: true, font: 'bold', align: 'center' });
-                tg(tx, 18, tw, 64, run(() => { if (paneTab !== k) { paneTab = k; paneTop = 0; } if (k === 'summary') sumAt = { id, t: 0 }; }), 'ov:tab:' + k, 26);
-                tx += tw + 12;
-            });
+            const head = ask ? (a && a.title) || 'Gemini' : translate('Comments') + (cm && cm.count ? '  ' + cm.count : '');
+            const hl = paragraph(cv, head, 24, w - 130).slice(0, 2);
+            hl.forEach((t, i) => cv.text(fit(cv, t, 24, w - 130, LIT), x0 + 24, (hl.length > 1 ? 42 : 58) + i * 32, 24, '#ffffff', LITB));
             const kx = x0 + w - 50, kf = focusKey === 'ov:pclose';
             cv.circle(kx, 50, 26, kf ? '#ffffff' : C.ph);
             xGlyph(cv, kx, 50, 11, kf ? '#0f0f0f' : '#ffffff');
-            tg(kx - 32, 18, 64, 64, run(togglePane), 'ov:pclose', 32);
-            // Remove key, under the summary (a key is the user's own: the car forgets it)
-            const keyBtn = paneTab === 'summary' && model.gemini, y0 = 100, y1 = SH - (keyBtn ? 90 : 16);
-            if (keyBtn) {
-                const armed = !!keyArmed;
-                const t = translate(armed ? 'Press again to remove' : 'Remove key'), bw = cv.textWidth(t, 22, LITB) + 44, bx = x0 + 24, f = focusKey === 'ov:pkey';
-                cv.roundRect(bx, SH - 74, bw, 48, 24, f ? '#3ea6ff' : C.ph);
-                cv.text(t, bx + bw / 2, SH - 42, 22, '#ffffff', { literal: true, font: 'bold', align: 'center' });
-                tg(bx, SH - 80, bw, 60, run(() => {
-                    clearTimeout(keyArmed);
-                    if (armed) { keyArmed = null; model.removeGeminiKey(); return; }
-                    const a = keyArmed = setTimeout(() => { if (keyArmed === a) { keyArmed = null; dirty = true; } }, 5000);
-                }), 'ov:pkey', 24);
+            tg(kx - 32, 18, 64, 64, run(() => togglePane(paneMode)), 'ov:pclose', 32);
+            const y0 = 100, y1 = SH - (ask ? 70 : 16);
+            if (ask) {   // "Ask Gemini", in YouTube's words (the account's language)
+                const f = a && a.foot.length ? a.foot : ['', 'Gemini'], t0 = f.length > 1 ? f[0] : '', t1 = f[f.length - 1];
+                const w0 = t0 ? cv.textWidth(t0, 22, LIT) : 0, tot = w0 + 32 + cv.textWidth(t1, 22, LITB), fx = x0 + Math.round((w - tot) / 2), fy = SH - 26;
+                cv.fillRect(x0 + 24, SH - 66, w - 48, 1, '#ffffff22');
+                if (t0) cv.text(t0, fx, fy, 22, C.dim, LIT);
+                sparkle(cv, fx + w0 + 13, fy - 8, 11, '#ffffff');
+                cv.text(t1, fx + w0 + 32, fy, 22, '#ffffff', LITB);
             }
             const lines = paneLines(cv, w - 60);
+            if (paneMemo.anchor !== paneAnchor) { paneAnchor = paneMemo.anchor; if (paneAnchor >= 0) paneTop = paneAnchor; }   // (a question asked: it and its answer in view)
             let room = y1 - y0, last = lines.length;   // the last first line that still fills the pane
             while (last > 0 && room - lines[last - 1].h >= 0) room -= lines[--last].h;
             paneTop = Math.max(0, Math.min(paneTop, last));
-            let y = y0;
-            for (let i = paneTop; i < lines.length && y + lines[i].h <= y1; i++) {
-                const l = lines[i];
-                if (l.t) cv.text(l.t, x0 + 24 + (l.ind || 0), y + l.size + 4, l.size, l.c, l.b ? LITB : LIT);
-                y += l.h;
-            }
+            // the lines that fit, then the groups they make (a card, a moment, a video, a chip): their place this frame
+            const vis = [], gs = [];
+            paneFrame++;
+            for (let i = paneTop, y = y0; i < lines.length && y + lines[i].h <= y1; y += lines[i++].h) vis.push([lines[i], y]);
+            vis.forEach(([l, y]) => {
+                const g = l.g;
+                if (!g) return;
+                if (g.f !== paneFrame) { g.f = paneFrame; g.ya = y; gs.push(g); }
+                g.yb = y + l.h;
+            });
+            gs.forEach((g) => {
+                if (g.card) cv.roundRect(x0 + 16, g.ya, w - 40, g.yb - g.ya, 16, C.ph);
+                if (g.key && !g.chip && focusKey === g.key) cv.strokeRoundRect(x0 + 12, g.ya - 2, w - 32, g.yb - g.ya + 4, 18, 3, '#ffffff');
+            });
+            const X = x0 + 24;
+            vis.forEach(([l, y]) => {
+                if (l.pill) {   // a suggested question (outlined, white while the controller is on it), the one asked (filled), Remove key
+                    const f = l.g && focusKey === l.g.key, tw = cv.textWidth(l.t, 22, LIT) + 44, px = x0 + w - 36 - tw, py = y + 6, ph = l.h - 12;
+                    if (f) cv.roundRect(px, py, tw, ph, ph / 2, '#ffffff');
+                    else if (l.pill === 'fill') cv.roundRect(px, py, tw, ph, ph / 2, '#3f3f3f');
+                    else cv.strokeRoundRect(px, py, tw, ph, ph / 2, 2, '#ffffffaa');
+                    cv.text(l.t, px + tw / 2, py + ph / 2 + 8, 22, f ? '#0f0f0f' : '#ffffff', { literal: true, align: 'center' });
+                    return;
+                }
+                if (l.av) {   // a comment's author: a round initial
+                    cv.circle(X + 34, y + 20, 17, l.avc);
+                    cv.text(l.av, X + 34, y + 28, 20, '#ffffff', { literal: true, font: 'bold', align: 'center' });
+                }
+                if (l.info) { cv.strokeRoundRect(X, y + 7, 22, 22, 11, 2, C.dim); cv.text('i', X + 11, y + 25, 16, C.dim, { literal: true, font: 'bold', align: 'center' }); }
+                if (l.ts) cv.text(l.ts, X, y + l.size + 4, l.size, C.red, LITB);
+                if (l.t) cv.text(l.t, X + (l.ind || 0), y + l.size + 4, l.size, l.c, l.b ? LITB : LIT);
+            });
             if (last > 0) {   // where it is: a thin bar on the right
                 const th = y1 - y0, kh = Math.max(40, th * (lines.length - last) / lines.length);
                 cv.roundRect(x0 + w - 10, y0 + (th - kh) * paneTop / last, 4, kh, 2, '#ffffff55');
             }
-            const st = model.notes && model.notes.id === id ? model.notes[paneTab] : null;
-            const retry = st && st.error && !(paneTab === 'summary' && (st.error === 'nokey' || st.error === 'noask'));
-            tg(x0, y0, w, y1 - y0, run(() => { if (retry) model.loadNotes(id, paneTab, true); }), 'ov:pane', 0, (d) => { paneTop += d * 3; wake(); });
+            gs.forEach((g) => { if (g.tap) tg(x0, g.ya, w, g.yb - g.ya, run(g.tap), g.key, 16); });   // (before the pane's own: a tap finds them first)
+            const retry = ask ? a && a.error === 'offline' && (() => model.loadAsk(id, true)) : cm && cm.error && (() => model.loadNotes(id, 'comments', true));
+            tg(x0, y0, w, y1 - y0, run(() => { if (retry) retry(); }), 'ov:pane', 0, (d) => { paneTop += d * 3; wake(); });
             paneBody = { x0, y0, y1, s };
         }
-        // the pane's text as lines {t, size, c (colour), b (bold), ind (indent), h (height)}, wrapped to maxW; kept
-        // while nothing it shows changed (paragraph() measures every word)
+        // Gemini's four-pointed star (the Ask button, the "Ask Gemini" line): two thin diamonds
+        function sparkle(cv, x, y, r, c) {
+            const q = r * 0.3;
+            cv.quad([[x, y - r], [x + q, y], [x, y + r], [x - q, y]], c);
+            cv.quad([[x - r, y], [x, y - q], [x + r, y], [x, y + q]], c);
+        }
+        // the pane's lines {t, size, c (colour), b (bold), ind (indent), h (height), g (its group: card, tap, key), pill,
+        // ts (a moment's time), av/avc (an initial), info}, wrapped to maxW; kept while nothing it shows changed
+        // (paragraph() measures every word). anchor: the last question asked's line (scrolled to once)
         const SUM_ERR = { badkey: 'Gemini refused the key: paste a new one on the Phone remote page', quota: 'The Gemini key has no free quota left for now: try again later',
             failed: 'Gemini could not sum up this video - tap to try again', noask: 'YouTube does not offer a summary for this video', offline: 'No connection - tap to try again' };
         function paneLines(cv, maxW) {
-            const n = model.notes && model.notes.id === model.id ? model.notes : null, st = n ? n[paneTab] : null;
-            const key = [paneTab, model.id, model.sumReady(), maxW, !!st, st && st.loading, st && st.error, st && st.items.length, st && st.text.length].join('|');
+            const id = model.id, ask = paneMode === 'ask', signedIn = model.auth.state === 'signed_in';
+            const n = model.notes && model.notes.id === id ? model.notes : null, cm = n && n.comments, sm = n && n.summary;
+            const a = ask && model.ask && model.ask.id === id ? model.ask : null;
+            const key = JSON.stringify([paneMode, id, maxW, model.gemini, signedIn, !!keyArmed, ask
+                ? [a && [a.loading, a.error, a.note, a.chips, a.turns.map((t) => [t.q, t.loading, t.error, t.blocks.length])], sm && [sm.loading, sm.error, sm.text.length]]
+                : cm && [cm.loading, cm.error, cm.items.length]]);
             if (paneMemo.k === key) return paneMemo.lines;
-            const out = [], gap = (h) => out.push({ t: '', h: h || 14 });
-            const para = (text, size, c, o) => paragraph(cv, text, size, maxW - ((o && o.ind) || 0)).forEach((t) => out.push(Object.assign({ t: fit(cv, t, size, maxW, LIT), size, c, h: Math.round(size * 1.4) }, o || {})));
+            const out = [];
+            let anchor = -1;
+            const gap = (h) => out.push({ t: '', h: h || 14 });
+            const para = (text, size, c, o) => {
+                const ind = (o && o.ind) || 0;
+                paragraph(cv, text, size, maxW - ind).forEach((t, i) => out.push(Object.assign({ t: fit(cv, t, size, maxW - ind, LIT), size, c, h: Math.round(size * 1.4) }, o || {}, i && o && o.info ? { info: false } : {})));
+            };
             const say = (k) => para(translate(k), 24, C.dim);
-            if (paneTab === 'summary') {
-                para(translate('Summary by Gemini'), 22, C.dim, { b: true }); gap(8);
-                if (!model.sumReady()) say('Sign in to YouTube (in the menu) and Gemini sums up each video here, as in the YouTube app. Without an account: a free Gemini API key (aistudio.google.com/apikey) pasted on the Phone remote page.');
-                else if (!st || st.loading) say('Gemini is watching the video...');
-                else if (st.error) say(SUM_ERR[st.error] || SUM_ERR.failed);
-                else st.text.split('\n').forEach((l) => {
-                    if (!l.trim()) return gap();
-                    const b = /^\s*- /.test(l);
-                    if (!b) return para(l, 26, '#ffffff');
-                    const ls = paragraph(cv, l.replace(/^\s*- /, ''), 24, maxW - 28);
-                    return ls.forEach((t, i) => out.push({ t: (i ? '' : '•  ') + fit(cv, t, 24, maxW - 28, LIT), ind: i ? 28 : 0, size: 24, c: C.text, h: 34 }));
-                });
-            } else if (!st || st.loading) say('Loading comments...');
-            else if (st.error) say('The comments could not be loaded - tap to try again');
-            else if (!st.items.length) say('No comments');
-            else st.items.forEach((x, k) => {
-                if (k) gap(18);
-                out.push({ t: fit(cv, x.a + (x.l && x.l !== '0' ? '  ·  ' + message('{count} likes', { count: x.l }) : ''), 22, maxW, LIT), size: 22, c: C.dim, b: true, h: 32 });
-                const ls = [];
-                x.t.split('\n').forEach((p) => { if (p.trim()) paragraph(cv, p, 24, maxW).forEach((t) => ls.push(t)); });
-                ls.slice(0, 10).forEach((t, i) => out.push({ t: fit(cv, i === 9 && ls.length > 10 ? t + ' …' : t, 24, maxW, LIT), size: 24, c: '#ffffff', h: 34 }));
+            const pill = (t, g, kind) => out.push({ t: fit(cv, t, 22, maxW - 60, LIT), pill: kind || 'line', h: 62, g: g && Object.assign({ chip: true }, g) });
+            const text = (s) => s.split('\n').forEach((l) => {   // Gemini's text: paragraphs and "- " points
+                if (!l.trim()) return gap();
+                if (!/^\s*[-*] /.test(l)) return para(l.replace(/\*\*/g, ''), 24, '#ffffff');
+                paragraph(cv, l.replace(/^\s*[-*] /, '').replace(/\*\*/g, ''), 24, maxW - 28).forEach((t, i) => out.push({ t: (i ? '' : '•  ') + fit(cv, t, 24, maxW - 28, LIT), ind: i ? 28 : 0, size: 24, c: C.text, h: 34 }));
             });
-            paneMemo = { k: key, lines: out };
+            const asked = (q) => { gap(6); anchor = out.length; pill(q, null, 'fill'); };
+            const answer = (bs) => bs.forEach((b) => {
+                if (b.videos) {   // suggested videos: a card each, a tap plays it
+                    return b.videos.forEach((v) => {
+                        const g = { card: true, tap: () => play(v.id, v, b.videos), key: 'ov:vid:' + v.id };
+                        out.push({ t: '', h: 10, g });
+                        paragraph(cv, v.title || v.id, 22, maxW - 32).slice(0, 2).forEach((t) => out.push({ t: fit(cv, t, 22, maxW - 32, LIT), size: 22, c: '#ffffff', b: true, ind: 16, h: 30, g }));
+                        const sub = [v.channel, v.duration_s ? clock(v.duration_s * 1000) : ''].filter(Boolean).join('  ·  ');
+                        if (sub) out.push({ t: fit(cv, sub, 20, maxW - 32, LIT), size: 20, c: C.dim, ind: 16, h: 30, g });
+                        out.push({ t: '', h: 10, g }); gap(10);
+                    });
+                }
+                if (typeof b.ms !== 'number') return text(b.text), gap(8);
+                // a moment of the video: its time (pink), a tap goes there
+                const g = { tap: () => model.seekTo(b.ms), key: 'ov:seek:' + b.ms }, ts = b.ts || clock(b.ms), tw = cv.textWidth(ts, 24, LITB) + 14;
+                paragraph(cv, b.text.replace(/\*\*/g, ''), 24, maxW - tw).forEach((t, i) => out.push({ t: fit(cv, t, 24, maxW - tw, LIT), ts: i ? '' : ts, size: 24, c: C.text, ind: tw, h: 34, g }));
+                gap(12);
+            });
+            if (ask) {
+                const own = model.can('ask') && signedIn && !(a && (a.error === 'signin' || a.error === 'noask'));
+                if (own) {   // YouTube's Ask: its warning, the questions asked and their answers, then its suggested questions
+                    if (!a || a.loading) say('Gemini is watching the video...');
+                    else if (a.error) say(SUM_ERR[a.error] || SUM_ERR.offline);
+                    else {
+                        if (a.note) para(a.note, 20, C.dim, { ind: 32, info: true });
+                        a.turns.forEach((t) => {
+                            asked(t.q);
+                            if (t.loading) say('Gemini is watching the video...');
+                            else if (t.error) say(t.error === 'offline' ? SUM_ERR.offline : 'Gemini could not answer - ask again');
+                            else answer(t.blocks);
+                        });
+                        gap(6);
+                        a.chips.slice(0, a.turns.length ? 3 : 5).forEach((q, i) => pill(q, { tap: () => model.askChip(i), key: 'ov:chip:' + i }));
+                    }
+                } else {   // no account (or no Ask for this video): the summary on the user's own Gemini key, if any
+                    if (a && a.error === 'noask') say(SUM_ERR.noask);
+                    if (!model.gemini || !model.can('summary')) { if (!(a && a.error === 'noask')) say('Sign in to YouTube (in the menu) and Gemini sums up each video here, as in the YouTube app. Without an account: a free Gemini API key (aistudio.google.com/apikey) pasted on the Phone remote page.'); }
+                    else {
+                        const q = translate('Summarize the video');
+                        if (sm) {
+                            asked(q);
+                            if (sm.loading) say('Gemini is watching the video...');
+                            else if (sm.error) say(SUM_ERR[sm.error] || SUM_ERR.failed);
+                            else text(sm.text);
+                        }
+                        gap(6);
+                        if (!sm || (sm.error && sm.error !== 'nokey' && sm.error !== 'noask')) pill(q, { tap: () => model.loadNotes(id, 'summary', true), key: 'ov:chip:sum' });
+                        // Remove key (a key is the user's own: the car forgets it), pressed twice
+                        pill(translate(keyArmed ? 'Press again to remove' : 'Remove key'), { tap: () => {
+                            const armed = !!keyArmed;
+                            clearTimeout(keyArmed);
+                            if (armed) { keyArmed = null; model.removeGeminiKey(); return; }
+                            const t = keyArmed = setTimeout(() => { if (keyArmed === t) { keyArmed = null; dirty = true; } }, 5000);
+                        }, key: 'ov:pkey' });
+                    }
+                }
+            } else if (!cm || cm.loading) say('Loading comments...');
+            else if (cm.error) say('The comments could not be loaded - tap to try again');
+            else if (!cm.items.length) say('No comments');
+            else cm.items.forEach((x) => {   // a card each: the author's initial, name and when, the text, likes and replies
+                const g = { card: true }, IN = 16, name = x.a.replace(/^@/, '');
+                let hue = 0;
+                for (const ch of name) hue = (hue * 31 + ch.charCodeAt(0)) >>> 0;
+                const ini = (Array.from(name).find((ch) => /[0-9]/.test(ch) || ch.toLowerCase() !== ch.toUpperCase()) || name.charAt(0) || '?').toUpperCase();   // (Node 8: no \p{L})
+                out.push({ t: '', h: 12, g });
+                out.push({ t: fit(cv, x.a + (x.w ? '  ·  ' + x.w : ''), 20, maxW - IN - 64, LIT), size: 20, c: C.dim, b: true, ind: IN + 46, h: 40, g, av: ini, avc: HUES[hue % HUES.length] });
+                const ls = [];
+                x.t.split('\n').forEach((p) => { if (p.trim()) paragraph(cv, p, 22, maxW - 2 * IN).forEach((t) => ls.push(t)); });
+                ls.slice(0, 8).forEach((t, i) => out.push({ t: fit(cv, i === 7 && ls.length > 8 ? t + ' …' : t, 22, maxW - 2 * IN, LIT), size: 22, c: '#ffffff', ind: IN, h: 31, g }));
+                const meta = [x.l && x.l !== '0' ? message('{count} likes', { count: x.l }) : '', x.r && x.r !== '0' ? message('{count} replies', { count: x.r }) : ''].filter(Boolean).join('  ·  ');
+                if (meta) out.push({ t: fit(cv, meta, 20, maxW - 2 * IN, LIT), size: 20, c: C.dim, ind: IN, h: 36, g });
+                out.push({ t: '', h: 10, g }); gap(12);
+            });
+            paneMemo = { k: key, lines: out, anchor };
             return out;
         }
         // the HMI's home and back arrow column: its taps stay the HMI's, but no black hole over the video;

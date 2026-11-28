@@ -32,7 +32,7 @@ const VERSION = '0.5.8';   // component.json's (test_ytd.js checks): sent with a
 const BUILT = '2026-11-26';
 // what `hello` says this build answers for real. The frozen names: health, related, hist (feed hist|liked), ytdlp,
 // remote, proxy, stream, download (library, download, remove, auto_download). A package adds its name here (through the integrator) once its command works
-const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary'];
+const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask'];
 const LANG_RE = /^[a-z]{2}$/, REGION_RE = /^[A-Z]{2}$/;   // hello's lang ("ru") and region ("RU")
 // the log relay (send_logs posts <REPORT_URL>/v1/report): the only place reports go. MGU_YT_REPORT_URL or opts.reportUrl override it
 const REPORT_URL = 'https://ridetube-logs.ridetube-relay.workers.dev';
@@ -2046,6 +2046,8 @@ Daemon.prototype.onLine = function (line) {
     case 'related': return this.related(m.id);
     case 'comments': return this.comments(m.id);
     case 'summary': return this.summary(m.id);
+    case 'ask': return this.ask(m.id);
+    case 'ask_chip': return this.askChip(m.id, m.i);
     case 'gemini_key': return m.key === null ? this.setGeminiKey(null) : this.emit({ ev: 'error', cmd: 'gemini_key', msg: 'only null (the phone page sets a key)' });
     case 'remote': return this.remote(m.on, m.lang);   // 0.4.1
     case 'proxy': return this.proxy(m.mode);
@@ -2107,6 +2109,17 @@ const WEB_CLIENT = { clientName: 'WEB', clientVersion: '2.20261120.01.00' };
 const WEB_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const COMMENTS_MAX = 40, COMMENT_CHARS = 600, KEEP_MAX = 30;
 // the comments' continuation token in a /next answer: the comment section's continuation item
+// the comment count the watch page shows ("556", "2,4 k"), in the comments panel's header; '' when none
+function commentsCount(j) {
+    let n = '';
+    (function walk(o, inPanel) {
+        if (n || !o || typeof o !== 'object') return;
+        const here = inPanel || o.panelIdentifier === 'engagement-panel-comments-section';
+        if (here && o.contextualInfo) { n = ((o.contextualInfo.runs || []).map((r) => (r && r.text) || '').join('') || String(o.contextualInfo.simpleText || '')).trim().slice(0, 12); return; }
+        Object.keys(o).forEach((k) => walk(o[k], here));
+    })(j, false);
+    return n;
+}
 function commentsToken(j) {
     let tok = null;
     const walk = (o, d) => {
@@ -2132,7 +2145,9 @@ function commentItems(j) {
         if (!p || out.length >= COMMENTS_MAX) return;
         const t = String(((p.properties || {}).content || {}).content || '').replace(/\r/g, '').trim().slice(0, COMMENT_CHARS);
         if (!t) return;
-        out.push({ a: String((p.author || {}).displayName || '').slice(0, 60), t: t, l: String((p.toolbar || {}).likeCountNotliked || '').trim().slice(0, 12) });
+        const tb = p.toolbar || {};
+        out.push({ a: String((p.author || {}).displayName || '').slice(0, 60), t: t, l: String(tb.likeCountNotliked || '').trim().slice(0, 12),
+            r: String(tb.replyCount || '').trim().slice(0, 12), w: String((p.properties || {}).publishedTime || '').trim().slice(0, 40) });
     });
     return out;
 }
@@ -2148,13 +2163,14 @@ Daemon.prototype.comments = async function (id) {
     if (!ID_RE.test(String(id))) return this.emit({ ev: 'comments', id: String(id), error: 'bad id' });
     const key = id + '/' + (this.hl || '') + '/' + (this.gl || ''), c = this.commentsKept || (this.commentsKept = {});
     const k = kept(c, key, RELATED_KEEP);
-    if (k) return this.emit({ ev: 'comments', id: id, items: k.items });
+    if (k) return this.emit({ ev: 'comments', id: id, items: k.items, count: k.count });
     const client = Object.assign({}, WEB_CLIENT, this.hl ? { hl: this.hl } : {}, this.gl ? { gl: this.gl } : {});
     const ask = (b) => this.account.json('POST', YT + '/youtubei/v1/next', Object.assign({ context: { client: client } }, b), { 'User-Agent': WEB_UA });
-    let items;
+    let items, count = '';
     try {
         const r = await ask({ videoId: id });
         if (r.status !== 200 || !r.j) throw new Error('next ' + r.status);
+        count = commentsCount(r.j);
         const tok = commentsToken(r.j);
         if (!tok) items = [];   // comments turned off, or none
         else {
@@ -2167,8 +2183,8 @@ Daemon.prototype.comments = async function (id) {
         return this.emit({ ev: 'comments', id: id, error: e.noUid ? e.message : 'comments offline' });
     }
     this.log('comments: ' + items.length);
-    keep(c, key, { items: items }, RELATED_KEEP);
-    return this.emit({ ev: 'comments', id: id, items: items });
+    keep(c, key, { items: items, count: count }, RELATED_KEEP);
+    return this.emit({ ev: 'comments', id: id, items: items, count: count });
 };
 // `summary` {id} -> summary{id, text, from: youtube|gemini} or summary{id, error: nokey|noask|badkey|quota|failed|offline}:
 // YouTube's Ask on the signed-in account, else Gemini watches the video (its YouTube link) on the user's own Gemini API
@@ -2295,6 +2311,95 @@ Daemon.prototype.summary = async function (id) {
         this.log('summary: ' + String(e.message).replace(/AIza[0-9A-Za-z_-]+/g, '<key>'));
         return this.emit({ ev: 'summary', id: id, error: e.noUid ? e.message : 'offline' });
     } finally { delete busy[key]; }
+};
+// ---- Ask (YouTube's own Gemini: the Ask button of its TV apps), on the signed-in account. `ask` {id} ->
+// ask{id, title, note, foot: [text, 'Gemini'], chips: [text]} (YouTube's own words, in hello's language) or ask{id,
+// error: signin|noask|offline}; `ask_chip` {id, i} -> ask_answer{id, q, blocks, chips} or ask_answer{id, q, error}.
+// blocks: {text} | {text, ts, ms} (a moment of the video) | {videos: [tiles]}. The chips' continuations stay here
+// (askNow {id, conts}); each answer's follow-up chips replace them. Logs counts only: no question, no answer
+const ASK_CHIPS = 8, ASK_BLOCKS = 40, ASK_CHARS = 1200;
+function askPanel(j) {
+    let panel = null;
+    (function walk(o) {
+        if (panel || !o || typeof o !== 'object') return;
+        if (o.engagementPanelSectionListRenderer && JSON.stringify(o.engagementPanelSectionListRenderer).indexOf('suggestedChips') >= 0) { panel = o.engagementPanelSectionListRenderer; return; }
+        Object.keys(o).forEach((k) => walk(o[k]));
+    })(j);
+    return panel;
+}
+function askChips(o) {
+    const cs = [];
+    (function walk(x) {
+        if (cs.length || !x || typeof x !== 'object') return;
+        const d = x.chipsData && x.chipsData.chipData;
+        if (Array.isArray(d)) { d.forEach((c) => { if (c && typeof c.continuation === 'string' && c.text && typeof c.text.content === 'string' && cs.length < ASK_CHIPS) cs.push({ text: c.text.content.slice(0, 120), cont: c.continuation }); }); return; }
+        Object.keys(x).forEach((k) => walk(x[k]));
+    })(o);
+    return cs;
+}
+function askBlocks(j) {
+    const ops = ((((j || {}).onResponseReceivedCommand || {}).listMutationCommand || {}).operations || {}).operations;
+    const out = [], text = (t) => String(t).replace(/\r/g, '').trim().slice(0, ASK_CHARS);
+    (Array.isArray(ops) ? ops : []).forEach((op) => (((op || {}).insertItemSectionContent || {}).contents || []).forEach((c) => {
+        const v = c && c.youChatItemViewModel;
+        if (!v || out.length >= ASK_BLOCKS) return;
+        if (v.text && typeof v.text.content === 'string' && v.text.content.trim()) out.push({ text: text(v.text.content) });
+        (((v.videoMomentsData || {}).videoMoments) || []).forEach((m) => {
+            const t = m && m.transcriptSegmentViewModel, at = t && t.attributedText && t.attributedText.content;
+            if (typeof at !== 'string' || !at.trim()) return;
+            const sk = ((((t.rendererContext || {}).commandContext || {}).onTap || {}).innertubeCommand || {}).seekToVideoTimestampCommand || {};
+            const ms = Number(sk.offsetFromVideoStartMilliseconds);
+            out.push(Object.assign({ text: text(at) }, ms >= 0 ? { ms: ms, ts: String(t.timestamp || '').slice(0, 10) } : {}));
+        });
+        if (v.videoResultsData) {
+            const vs = videoTiles(v.videoResultsData).map((x) => ({ id: x.id, title: x.title, channel: x.channel, duration_s: x.duration_s }));
+            const last = out[out.length - 1];
+            if (last && last.videos) last.videos = last.videos.concat(vs.filter((x) => !last.videos.some((y) => y.id === x.id))).slice(0, 10);
+            else if (vs.length) out.push({ videos: vs.slice(0, 10) });
+        }
+    }));
+    return out;
+}
+Daemon.prototype.ask = async function (id) {
+    if (!ID_RE.test(String(id))) return this.emit({ ev: 'ask', id: String(id), error: 'bad id' });
+    let tok;
+    try { tok = await this.account.token(false); } catch (e) { return this.emit({ ev: 'ask', id: id, error: e.signedOut ? 'signin' : 'offline' }); }
+    try {
+        const n = await this.account.json('POST', YT + '/youtubei/v1/next', { context: { client: tvClient(this.hl, this.gl) }, videoId: id }, { Authorization: 'Bearer ' + tok });
+        if (n.status !== 200 || !n.j) throw new Error('ask next ' + n.status);
+        const p = askPanel(n.j), cs = p ? askChips(p.footer || p) : [];
+        if (!cs.length) { this.log('ask: not offered'); return this.emit({ ev: 'ask', id: id, error: 'noask' }); }
+        const strs = (o) => { const out = []; (function walk(x, k) { if (typeof x === 'string' && k === 'content') out.push(x); else if (x && typeof x === 'object') Object.keys(x).forEach((kk) => walk(x[kk], kk)); })(o); return out; };
+        const sec = ((p.content || {}).sectionListRenderer || {}).contents || [];
+        const said = strs(sec);   // its title, then the AI warning
+        const line = (((((p.footer || {}).chatInputViewModel || {}).promoButton || {}).lineRenderer || {}).items || [])
+            .map((x) => ((((x || {}).lineItemRenderer || {}).text || {}).runs || []).map((r) => (r && r.text) || '').join('')).filter(Boolean);
+        this.askNow = { id: id, conts: cs.map((c) => c.cont) };
+        this.log('ask: ' + cs.length + ' chips');
+        return this.emit({ ev: 'ask', id: id, title: String(said[0] || '').slice(0, 120), note: String(said[1] || '').slice(0, 200), foot: line.slice(0, 2).map((x) => x.slice(0, 40)), chips: cs.map((c) => c.text) });
+    } catch (e) {
+        this.log('ask: ' + e.message);
+        return this.emit({ ev: 'ask', id: id, error: e.noUid ? e.message : 'offline' });
+    }
+};
+Daemon.prototype.askChip = async function (id, i) {
+    const a = this.askNow, cont = a && a.id === id && Number.isInteger(i) ? a.conts[i] : null;
+    if (!cont) return this.emit({ ev: 'ask_answer', id: String(id), error: 'stale' });   // (the app asks `ask` again)
+    if (this.askBusy) return undefined;   // one question at a time: its answer comes
+    this.askBusy = true;
+    try {
+        const tok = await this.account.token(false);
+        const r = await this.account.json('POST', YT + '/youtubei/v1/get_panel', { context: { client: tvClient(this.hl, this.gl) }, continuation: cont }, { Authorization: 'Bearer ' + tok });
+        if (r.status !== 200 || !r.j) throw new Error('ask panel ' + r.status);
+        const blocks = askBlocks(r.j), cs = askChips(r.j.continuationContents || {});
+        if (this.askNow === a) { if (cs.length) a.conts = cs.map((c) => c.cont); else a.conts = []; }
+        this.log('ask: answer ' + blocks.length + ' blocks, ' + cs.length + ' chips');
+        if (!blocks.length) return this.emit({ ev: 'ask_answer', id: id, i: i, error: 'failed' });
+        return this.emit({ ev: 'ask_answer', id: id, i: i, blocks: blocks, chips: cs.map((c) => c.text) });
+    } catch (e) {
+        this.log('ask: ' + String(e.message).slice(0, 80));
+        return this.emit({ ev: 'ask_answer', id: id, i: i, error: e.signedOut ? 'signin' : e.noUid ? e.message : 'offline' });
+    } finally { this.askBusy = false; }
 };
 // `remote` {on} -> remote{on, url, expires} (remote.js; on not a bool: only the state). WP9, 0.4.1
 Daemon.prototype.remote = function (on, lang) { return this.rc.set(on, lang); };

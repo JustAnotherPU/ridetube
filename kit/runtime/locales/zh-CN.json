@@ -286,9 +286,7 @@
   "Repeat off": "重复播放：关",
   "Repeat: play the video again when it ends": "重复播放：视频结束后从头再次播放",
   "Comments": "评论",
-  "Summary": "摘要",
   "Remove key": "移除密钥",
-  "Summary by Gemini": "Gemini 摘要",
   "Sign in to YouTube (in the menu) and Gemini sums up each video here, as in the YouTube app. Without an account: a free Gemini API key (aistudio.google.com/apikey) pasted on the Phone remote page.": "登录 YouTube（在菜单中）后，Gemini 会在这里总结每个视频，就像在 YouTube 应用中一样。没有账号：在“手机遥控”页面粘贴一个免费的 Gemini API 密钥（aistudio.google.com/apikey）。",
   "Gemini is watching the video...": "Gemini 正在观看视频...",
   "Gemini refused the key: paste a new one on the Phone remote page": "Gemini 拒绝了该密钥：请在手机遥控页面粘贴新的密钥",
@@ -299,5 +297,9 @@
   "Loading comments...": "正在加载评论...",
   "The comments could not be loaded - tap to try again": "无法加载评论 - 点按重试",
   "No comments": "暂无评论",
-  "{count} likes": "{count} 个赞"
+  "{count} likes": "{count} 个赞",
+  "Ask": "提问",
+  "{count} replies": "{count} 条回复",
+  "Summarize the video": "总结视频",
+  "Gemini could not answer - ask again": "Gemini 无法回答，请再问一次"
 }

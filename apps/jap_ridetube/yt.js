@@ -27,7 +27,8 @@
  *                         hello's clock "2026-10-13", then clock{clock|null}: the head unit's clock is wrong and the
  *                         service skips the certificate dates (main.js warns the driver); an older service: never
  *                         health{key,ok,text} per check, then health{done:true}; related{id,items|error}
- *                         comments{id,items:[{a,t,l}]|error}; summary{id,text,from|error:nokey|noask|badkey|quota|failed|offline}
+ *                         comments{id,items:[{a,t,l,r,w}],count|error}; summary{id,text,from|error:nokey|noask|badkey|quota|failed|offline}
+ *                         ask{id,title,note,foot,chips|error:signin|noask|offline}; ask_answer{id,i,blocks,chips|error:stale|failed|...}
  *                         gemini{set}: whether the service holds a Gemini key (after hello, and when it changes)
  *                         library{items:[{id,title,channel,duration_s,ready,pct?,error?,auto?}]}: the downloads, newest
  *                         first, on every change; auto_download{max}; error{msg,offline:true}: a play failed with no network
@@ -141,6 +142,7 @@ class Model {
         this.health = null;          // the health check (cap health): {items:[{key, ok, text}], loading, error, t}
         this.notes = null;           // the player's side pane (caps comments, summary): {id, comments, summary}, each {items|text, loading, error}
         this.gemini = false;         // the service holds a Gemini key (summary)
+        this.ask = null;             // the Ask pane (cap ask): {id, loading, error, title, note, foot, chips, turns:[{q, loading, error, blocks}]}
         this.resumeWait = false;     // a fresh play: its first tick says whether the service resumed it
         this.resumed = null;         // {id, ms, until}: "Resumed at 12:34 · Start over" shows until then
         this.ytdlpAuto = true;       // the yt-dlp updates setting, told to the daemon on every connect
@@ -169,7 +171,7 @@ class Model {
     setConnected(on) {
         this.connected = on;
         if (on) { this.send(Object.assign({ cmd: 'hello' }, this.hi)); this.send({ cmd: 'status' }); this.send({ cmd: 'auth_status' }); this.send({ cmd: 'positions' }); this.videoOn = null; this._video(); } else {
-            this.caps = []; this.clock = null; this.library = []; this.notes = null;
+            this.caps = []; this.clock = null; this.library = []; this.notes = null; this.ask = null;
             this.searching = false; this.state = 'idle'; this.pending.clear();
             this.auth = { state: 'unknown', code: null, url: null, msg: null };
             Object.keys(this.feeds).forEach((w) => { this.feeds[w].loading = false; });
@@ -207,6 +209,7 @@ class Model {
         } else if (m.ev === 'auth') {
             this.auth = { state: String(m.state || 'signed_out'), code: m.code ? String(m.code) : null, url: typeof m.url === 'string' ? m.url : null, msg: m.msg ? String(m.msg) : null };
             if (this.notes && this.notes.summary && !this.notes.summary.loading) this.notes.summary = null;   // (YouTube's Ask is the account's: asked again)
+            this.ask = null;
             if (this.auth.state !== 'signed_in') { this.feeds = {}; this.chans = null; this.chan = null; this.pls = null; this.plist = null; this._prune(); }   // signed out: nobody's feed left on screen
         } else if (m.ev === 'channels') {
             if (!this.chans) return;
@@ -387,9 +390,10 @@ class Model {
         return false;
     }
     /** seek by delta ms, clamped into the video */
-    skip(delta) {
+    skip(delta) { return this.seekTo(this.elapsed + delta); }
+    /** seek to ms (an Ask answer's moment), clamped into the video */
+    seekTo(ms) {
         if (this.state !== 'playing' && this.state !== 'paused') return false;
-        let ms = this.elapsed + delta;
         if (this.total > 0) ms = Math.min(ms, Math.max(0, this.total - 1000));
         ms = Math.max(0, Math.round(ms));
         this.elapsed = ms;
@@ -546,8 +550,10 @@ class Model {
     }
     ev_comments(m) {
         const c = this._note('comments', m);
-        if (c && !c.error) c.items = (Array.isArray(m.items) ? m.items : []).slice(0, 40)
-            .filter((x) => x && typeof x.t === 'string').map((x) => ({ a: String(x.a || ''), t: x.t, l: String(x.l || '') }));
+        if (!c || c.error) return;
+        c.count = String(m.count || '').slice(0, 12);
+        c.items = (Array.isArray(m.items) ? m.items : []).slice(0, 40).filter((x) => x && typeof x.t === 'string')
+            .map((x) => ({ a: String(x.a || ''), t: x.t, l: String(x.l || ''), r: String(x.r || ''), w: String(x.w || '') }));
     }
     ev_summary(m) {
         const c = this._note('summary', m);
@@ -556,6 +562,46 @@ class Model {
     ev_gemini(m) {
         this.gemini = m.set === true;
         if (this.notes) this.notes.summary = null;   // asked again with the new key (an ask under way was the old key's)
+    }
+    /** the Ask pane of id (cap ask): YouTube's suggested questions on the account; once per id unless force */
+    loadAsk(id, force) {
+        if (!this.can('ask') || !isVid(id) || (this.ask && this.ask.id === id && !force)) return false;
+        const a = this.ask = { id, loading: true, error: null, title: '', note: '', foot: [], chips: [], turns: [] };
+        this._changed();
+        if (this.send({ cmd: 'ask', id })) return true;
+        a.loading = false; a.error = 'offline';
+        return false;
+    }
+    /** ask suggested question i: a turn {q, blocks} under the last; its follow-ups replace the chips. One at a time */
+    askChip(i) {
+        const a = this.ask, q = a && a.chips[i];
+        if (!q || a.loading || a.turns.some((t) => t.loading)) return false;
+        const t = { q, loading: true, error: null, blocks: [], chips: a.chips };
+        a.turns.push(t); a.chips = [];
+        this._changed();
+        if (this.send({ cmd: 'ask_chip', id: a.id, i })) return true;
+        t.loading = false; t.error = 'offline';
+        return false;
+    }
+    ev_ask(m) {
+        const a = this.ask;
+        if (!a || m.id !== a.id) return;                                         // another video's late answer
+        a.loading = false;
+        if (m.error) { a.error = String(m.error); return; }
+        const str = (x, n) => String(x || '').slice(0, n);
+        a.title = str(m.title, 120); a.note = str(m.note, 200);
+        a.foot = (Array.isArray(m.foot) ? m.foot : []).slice(0, 2).map((x) => str(x, 40));
+        a.chips = (Array.isArray(m.chips) ? m.chips : []).filter((x) => typeof x === 'string').slice(0, 8);
+    }
+    ev_ask_answer(m) {
+        const a = this.ask, t = a && m.id === a.id ? a.turns[a.turns.length - 1] : null;
+        if (!t || !t.loading) return;
+        if (m.error === 'stale') { const turns = a.turns.slice(0, -1); this.loadAsk(a.id, true); if (this.ask) this.ask.turns = turns; return; }   // (the service lost its chips: asked again)
+        t.loading = false;
+        if (m.error) { t.error = String(m.error); a.chips = t.chips; return; }   // (its question can be asked again)
+        t.blocks = (Array.isArray(m.blocks) ? m.blocks : []).slice(0, 40).map((b) => (b && Array.isArray(b.videos) ? { videos: valid(b.videos, 10) }
+            : b && typeof b.text === 'string' ? Object.assign({ text: b.text }, typeof b.ms === 'number' && b.ms >= 0 ? { ms: b.ms, ts: String(b.ts || '') } : {}) : null)).filter(Boolean);
+        a.chips = (Array.isArray(m.chips) ? m.chips : []).filter((x) => typeof x === 'string').slice(0, 8);
     }
     /** a summary can be asked: YouTube's Ask on the account, or the user's Gemini key */
     sumReady() { return this.gemini || this.auth.state === 'signed_in'; }

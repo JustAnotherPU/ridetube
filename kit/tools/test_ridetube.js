@@ -983,11 +983,12 @@ async function appFrames() {
         await until(() => lastLoop().on === false, 2000, 'off for what follows');
         console.log('ok   Repeat (overlay, menu): loop sent to the service, again on each hello; its loop is no autoplay; hidden for an older service');
 
-        // the side pane (service 0.5.9, caps comments + summary): Comments in the top bar opens it right of the video
-        // (the picture narrower, the controls closer, Repeat left to the menu); no key: the hint, comments asked;
-        // the knob scrolls it; Summary asks Gemini once a key is there; Remove key; podcast mode: no pane
+        // the side pane (service 0.5.9, caps comments, summary, ask): Comments and Ask in the top bar, each its own pane
+        // right of the video (the picture narrower, the controls closer, Repeat left to the menu); comments as cards;
+        // the knob scrolls it; Ask: YouTube's own on the account, else a Summarize question on the user's Gemini key
+        // (asked only when tapped); Remove key; podcast mode: no pane
         speedH({ speedVehicleCentreOfGravity: 0 });   // (parked: the picture, so the pane)
-        d.send({ ev: 'hello', service: '0.5.9', caps: ['loop', 'comments', 'summary'] });
+        d.send({ ev: 'hello', service: '0.5.9', caps: ['loop', 'comments', 'summary', 'ask'] });
         d.send({ ev: 'gemini', set: false });
         d.send({ ev: 'auth', state: 'signed_out' });   // (no account, no key: the hint first)
         d.send({ ev: 'state', state: 'playing', id: 'ZYXWVUTSRQP' }); d.send({ ev: 'time', elapsed: 1000, total: 200000 });
@@ -995,34 +996,39 @@ async function appFrames() {
         disp.onPageFocus('ov:play'); await hu.loopFn();
         const full = frame().vrect;
         assert.ok(full, 'the picture (parked)');
-        assert.ok(at(/^ov:notes$/), 'Comments in the top bar: ' + disp.pageTargets.map((x) => x.key));
+        assert.ok(at(/^ov:notes$/) && at(/^ov:ask$/), 'Comments and Ask in the top bar: ' + disp.pageTargets.map((x) => x.key));
         at(/^ov:notes$/).run();
         const drawnUntil = async (fn, what) => { for (let k = 0; k < 20 && !fn(); k++) { await sleep(100); await hu.loopFn(); } assert.ok(fn(), what); };
-        await drawnUntil(() => d.cmds('comments').length, 'comments asked (no key: the Comments tab first)');
+        await drawnUntil(() => d.cmds('comments').length, 'comments asked');
         assert.deepStrictEqual(d.cmds('comments').slice(-1)[0], { cmd: 'comments', id: 'ZYXWVUTSRQP' });
-        assert.strictEqual(d.cmds('summary').length, 0, 'no key: Gemini never asked');
-        d.send({ ev: 'comments', id: 'ZYXWVUTSRQP', items: Array.from({ length: 12 }, (_, i) => ({ a: '@viewer' + i, t: 'Comment number ' + i + ' says something long enough to wrap onto a second line of the pane, maybe a third one too', l: i ? String(i) : '' })) });
+        d.send({ ev: 'comments', id: 'ZYXWVUTSRQP', count: '2,4 k', items: Array.from({ length: 12 }, (_, i) => ({ a: '@viewer' + i, t: 'Comment number ' + i + ' says something long enough to wrap onto a second line of the pane, maybe a third one too', l: i ? String(i) : '', r: i === 1 ? '2' : '', w: 'il y a 1 jour' })) });
         await sleep(100); await drawn();
-        assert.ok(texts.indexOf('@viewer0') >= 0 && texts.indexOf('@viewer1  ·  1 likes') >= 0, 'the comments: ' + texts.join('|'));
-        assert.ok(texts.indexOf('@viewer11') < 0, 'the pane shows what fits');
-        assert.ok(!at(/^ov:repeat$/) && at(/^ov:pane$/) && at(/^ov:tab:summary$/) && at(/^ov:tab:comments$/) && at(/^ov:pclose$/), 'the pane\'s keys, no Repeat beside it: ' + disp.pageTargets.map((x) => x.key));
+        assert.ok(texts.indexOf('Comments  2,4 k') >= 0 && texts.indexOf('@viewer0  ·  il y a 1 jour') >= 0 && texts.indexOf('1 likes  ·  2 replies') >= 0 && texts.indexOf('V') >= 0, 'the comment cards: ' + texts.join('|'));
+        assert.ok(texts.indexOf('@viewer11  ·  il y a 1 jour') < 0, 'the pane shows what fits');
+        assert.strictEqual(d.cmds('summary').length + d.cmds('ask').length, 0, 'Comments: no Gemini asked');
+        assert.ok(!at(/^ov:repeat$/) && at(/^ov:pane$/) && at(/^ov:pclose$/) && !at(/^ov:tab:/), 'the pane\'s keys, no tabs, no Repeat beside it: ' + disp.pageTargets.map((x) => x.key));
         const v = frame().vrect;
         assert.ok(v && v[0] + v[2] <= (1600 - 500) * disp.place.scale + 1 && v[2] < full[2], 'the picture left of the pane: ' + v + ' (was ' + full + ')');
         const px = (k) => { const t = at(new RegExp('^' + k + '$')); return [t.x, t.x + t.w]; }, pane = at(/^ov:pane$/);
-        ['ov:close', 'ov:rw', 'ov:play', 'ov:ff', 'ov:q', 'ov:zoom'].forEach((k) => assert.ok(px(k)[1] <= pane.x, k + ' left of the pane'));
-        [['ov:close', 'ov:rw'], ['ov:rw', 'ov:play'], ['ov:play', 'ov:ff'], ['ov:ff', 'ov:q'], ['ov:q', 'ov:zoom']].forEach(([a1, b1]) => assert.ok(px(a1)[1] <= px(b1)[0], a1 + ' clear of ' + b1));
+        ['ov:close', 'ov:rw', 'ov:play', 'ov:ff', 'ov:q', 'ov:zoom', 'ov:ask', 'ov:notes'].forEach((k) => assert.ok(px(k)[1] <= pane.x, k + ' left of the pane'));
+        [['ov:close', 'ov:rw'], ['ov:rw', 'ov:play'], ['ov:play', 'ov:ff'], ['ov:ff', 'ov:q'], ['ov:q', 'ov:zoom'], ['ov:ask', 'ov:notes']].forEach(([a1, b1]) => assert.ok(px(a1)[1] <= px(b1)[0], a1 + ' clear of ' + b1));
         pane.turn(3); await sleep(50); await drawn();
-        assert.ok(texts.indexOf('@viewer0') < 0 && texts.some((x) => /^@viewer[1-9]/.test(x)), 'the knob scrolls it: ' + texts.join('|'));
+        assert.ok(texts.indexOf('@viewer0  ·  il y a 1 jour') < 0 && texts.some((x) => /^@viewer[1-9]/.test(x)), 'the knob scrolls it: ' + texts.join('|'));
         for (let k = 0; k < 5; k++) { speedH({ speedVehicleCentreOfGravity: 0 }); await sleep(900); }   // (the speed signal stays fresh: parked)
         await drawn();
         assert.ok(at(/^ov:pane$/), 'the pane stays past the overlay\'s 4 s');
-        at(/^ov:tab:summary$/).run(); await sleep(50); await drawn();
-        assert.ok(texts.some((x) => /aistudio\.google\.com/.test(x)), 'no key: where to get one: ' + texts.join('|'));
-        assert.strictEqual(d.cmds('summary').length, 0);
+        // Ask, signed out, no key: where to get one; nothing asked
+        at(/^ov:ask$/).run(); await sleep(50); await drawn();
+        assert.ok(texts.some((x) => /aistudio\.google\.com/.test(x)) && texts.indexOf('Gemini') >= 0, 'no key: where to get one: ' + texts.join('|'));
+        assert.strictEqual(d.cmds('summary').length + d.cmds('ask').length, 0, 'signed out, no key: nothing asked');
         d.send({ ev: 'gemini', set: true });
-        await drawnUntil(() => d.cmds('summary').length, 'a key came: Gemini asked');
+        await sleep(300); await drawn();
+        assert.ok(at(/^ov:chip:sum$/) && texts.indexOf('Summarize the video') >= 0, 'a key: its question: ' + texts.join('|'));
+        assert.strictEqual(d.cmds('summary').length, 0, 'a key: still nothing asked until tapped (a paid ask)');
+        at(/^ov:chip:sum$/).run();
+        await drawnUntil(() => d.cmds('summary').length, 'Summarize tapped: asked');
         await sleep(300); await drawn();   // (a frame redraws at most every 250 ms when nothing changed)
-        assert.ok(texts.indexOf('Gemini is watching the video...') >= 0, texts.join('|'));
+        assert.ok(texts.indexOf('Gemini is watching the video...') >= 0 && !at(/^ov:chip:sum$/), texts.join('|'));
         d.send({ ev: 'summary', id: 'ZYXWVUTSRQP', text: 'A test video.\n- first point\n- second point' });
         await sleep(100); await drawn();
         assert.ok(texts.indexOf('A test video.') >= 0 && texts.indexOf('•  first point') >= 0, 'the summary: ' + texts.join('|'));
@@ -1035,42 +1041,72 @@ async function appFrames() {
         at(/^ov:pkey$/).run();
         await until(() => d.cmds('gemini_key').length, 2000, 'Remove key, pressed again');
         assert.deepStrictEqual(d.cmds('gemini_key').slice(-1)[0], { cmd: 'gemini_key', key: null });
+        d.send({ ev: 'gemini', set: true });
+        await drawnUntil(() => at(/^ov:chip:sum$/), 'the key again: its question back');
+        at(/^ov:chip:sum$/).run();
+        await drawnUntil(() => d.cmds('summary').length > 1, 'asked again');
         d.send({ ev: 'summary', id: 'ZYXWVUTSRQP', error: 'quota' });   // (an error stays: no ask again by itself)
         const s0 = d.cmds('summary').length;
         await sleep(300); await hu.loopFn(); await hu.loopFn();
         assert.strictEqual(d.cmds('summary').length, s0, 'an error is not asked again by itself');
-        at(/^ov:pane$/).run();
-        await until(() => d.cmds('summary').length > s0, 2000, 'a tap on the error asks again');
+        await drawnUntil(() => texts.join(' ').indexOf('no free quota') >= 0 || (texts.length = 0, false), 'the error shown');
+        at(/^ov:chip:sum$/).run();
+        await until(() => d.cmds('summary').length > s0, 2000, 'its question tapped again: asked again');
         d.send({ ev: 'state', state: 'playing', id: 'NEXTVIDEO01' });   // the next video on its own, the pane still open
         for (let k = 0; k < 8; k++) { await sleep(100); await hu.loopFn(); }
-        assert.ok(!d.cmds('summary').some((x) => x.id === 'NEXTVIDEO01'), 'a new video is not summed up at once (a paid ask: only once it stayed)');
-        at(/^ov:tab:summary$/).run();
-        await drawnUntil(() => d.cmds('summary').some((x) => x.id === 'NEXTVIDEO01'), 'Summary tapped: asked now');
+        assert.ok(!d.cmds('summary').some((x) => x.id === 'NEXTVIDEO01'), 'a new video is not summed up by itself (a paid ask)');
         d.send({ ev: 'state', state: 'playing', id: 'ZYXWVUTSRQP' });
         speedH({ speedVehicleCentreOfGravity: 50 * 64 });
         await sleep(300); await hu.loopFn();
-        assert.ok(!at(/^ov:pane$/) && !at(/^ov:notes$/), 'driving (podcast mode): no pane, no button: ' + disp.pageTargets.map((x) => x.key));
+        assert.ok(!at(/^ov:pane$/) && !at(/^ov:notes$/) && !at(/^ov:ask$/), 'driving (podcast mode): no pane, no button: ' + disp.pageTargets.map((x) => x.key));
         speedH({ speedVehicleCentreOfGravity: 0 });
         await sleep(300); await hu.loopFn();
         assert.ok(at(/^ov:pane$/), 'parked again: the pane back');
         at(/^ov:pclose$/).run(); await sleep(50); await hu.loopFn();
         assert.ok(!at(/^ov:pane$/) && at(/^ov:repeat$/), 'closed: the full picture, Repeat back');
-        // signed in, no key: YouTube's own Ask (the summary tab first, asked at once)
+        // signed in: YouTube's own Ask (its words, its questions; an answer's moments seek, its videos play)
         d.send({ ev: 'gemini', set: false }); d.send({ ev: 'auth', state: 'signed_in' });
         d.send({ ev: 'state', state: 'playing', id: 'SIGNEDIN001' });
         await sleep(100); await hu.loopFn();
-        at(/^ov:notes$/).run();
-        await drawnUntil(() => d.cmds('summary').some((x) => x.id === 'SIGNEDIN001'), 'signed in: YouTube\'s summary asked, no key needed');
+        at(/^ov:ask$/).run();
+        await drawnUntil(() => d.cmds('ask').some((x) => x.id === 'SIGNEDIN001'), 'signed in: YouTube\'s questions asked');
+        assert.strictEqual(d.cmds('summary').length, s0 + 1, 'nothing summed up by itself');
+        d.send({ ev: 'ask', id: 'SIGNEDIN001', title: 'Posez des questions sur cette vidéo', note: 'Vérifiez les réponses de l\'IA.', foot: ['Demander à ', 'Gemini'], chips: ['Résume la vidéo', 'Recommande du contenu associé', 'Q3', 'Q4', 'Q5', 'Q6'] });
         await sleep(300); await drawn();
-        assert.ok(texts.indexOf('Gemini is watching the video...') >= 0 && !texts.some((x) => /aistudio/.test(x)), 'no key hint: ' + texts.join('|'));
-        d.send({ ev: 'summary', id: 'SIGNEDIN001', error: 'noask' });
+        assert.ok(['Posez des questions sur cette vidéo', 'Vérifiez les réponses de l\'IA.', 'Demander à ', 'Gemini', 'Résume la vidéo', 'Q5'].every((t) => texts.indexOf(t) >= 0) && texts.indexOf('Q6') < 0, 'YouTube\'s Ask, five questions: ' + texts.join('|'));
+        at(/^ov:chip:0$/).run();
+        await until(() => d.cmds('ask_chip').length, 2000, 'a question tapped');
+        assert.deepStrictEqual(d.cmds('ask_chip').slice(-1)[0], { cmd: 'ask_chip', id: 'SIGNEDIN001', i: 0 });
+        await sleep(300); await drawn();
+        assert.ok(texts.indexOf('Résume la vidéo') >= 0 && texts.indexOf('Gemini is watching the video...') >= 0 && !at(/^ov:chip:/), 'asked, waiting: ' + texts.join('|'));
+        d.send({ ev: 'ask_answer', id: 'SIGNEDIN001', i: 0, blocks: [{ text: 'Intro.' }, { text: 'Point one', ts: '0:42', ms: 42000 }, { videos: [{ id: 'RELATEDVID1', title: 'Related video', channel: 'Chan', duration_s: 65 }] }], chips: ['Follow up?'] });
+        await sleep(300); await drawn();
+        assert.ok(['Intro.', '0:42', 'Point one', 'Related video', 'Chan  ·  1:05', 'Follow up?'].every((t) => texts.indexOf(t) >= 0), 'the answer: ' + texts.join('|'));
+        at(/^ov:seek:42000$/).run();
+        await until(() => d.cmds('seek').some((x) => x.ms === 42000), 2000, 'a moment tapped: there');
+        at(/^ov:chip:0$/).run();
+        await until(() => d.cmds('ask_chip').length > 1, 2000, 'a follow-up');
+        const a0 = d.cmds('ask').length;
+        d.send({ ev: 'ask_answer', id: 'SIGNEDIN001', error: 'stale' });
+        await until(() => d.cmds('ask').length > a0, 2000, 'the service lost the questions: asked again');
+        d.send({ ev: 'ask', id: 'SIGNEDIN001', title: 'T', note: '', foot: ['Demander à ', 'Gemini'], chips: ['Again?'] });
+        await sleep(300); await drawn();
+        assert.ok(texts.indexOf('Point one') >= 0 && texts.indexOf('Again?') >= 0, 'the answers so far stay, the new questions under them: ' + texts.join('|'));
+        const pv = d.cmds('play').length;
+        at(/^ov:vid:RELATEDVID1$/).run();
+        await until(() => d.cmds('play').length > pv, 2000, 'a suggested video tapped: played');
+        assert.strictEqual(d.cmds('play').slice(-1)[0].id, 'RELATEDVID1');
+        d.send({ ev: 'state', state: 'playing', id: 'RELATEDVID1' });
+        await drawnUntil(() => d.cmds('ask').some((x) => x.id === 'RELATEDVID1'), 'the new video\'s questions (free: YouTube\'s)');
+        d.send({ ev: 'ask', id: 'RELATEDVID1', error: 'noask' });
         await sleep(300); await drawn();
         assert.ok(texts.join(' ').indexOf('YouTube does not offer a summary for this video') >= 0, texts.join('|'));
-        at(/^ov:pclose$/).run(); await sleep(50); await hu.loopFn();
+        at(/^ov:ask$/).run(); await sleep(50); await hu.loopFn();
+        assert.ok(!at(/^ov:pane$/), 'Ask pressed again: closed');
         d.send({ ev: 'hello', service: '0.5.8', caps: ['loop'] });
         await sleep(100); await hu.loopFn();
-        assert.ok(!at(/^ov:notes$/), 'an older service: no Comments');
-        console.log('ok   side pane: comments and Gemini\'s summary right of the video, scrolled by the knob, Remove key, never in podcast mode');
+        assert.ok(!at(/^ov:notes$/) && !at(/^ov:ask$/), 'an older service: no Comments, no Ask');
+        console.log('ok   side pane: comment cards and Ask (YouTube\'s, else the user\'s key, asked on a tap) right of the video, scrolled by the knob, Remove key, never in podcast mode');
 
         // Playlists: a playlist plays on past its grid's row of four; members-only videos left out (the setting's default)
         hu.handlers.BTN_PL();
