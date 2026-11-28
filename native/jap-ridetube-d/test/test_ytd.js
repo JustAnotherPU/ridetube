@@ -89,6 +89,7 @@ const fakeYt = async (method, url, headers, body) => {
     if (url === 'https://www.youtube.com/youtubei/v1/search') return yt.search(headers, body);
     if (url === 'https://www.youtube.com/youtubei/v1/next' && yt.next) return yt.next(headers, body);
     if (url.indexOf('https://sponsor.ajay.app/api/skipSegments/') === 0 && yt.sb) return yt.sb(url);
+    if (url === 'https://www.youtube.com/youtubei/v1/get_panel' && yt.panel) return yt.panel(headers, body);
     if (url.indexOf('https://generativelanguage.googleapis.com/') === 0 && yt.gemini) return yt.gemini(headers, body, url);
     if (url === 'https://www.youtube.com/youtubei/v1/player') return json({ playbackTracking: { videostatsPlaybackUrl: { baseUrl: 'https://s.youtube.com/api/stats/playback?docid=x&ei=E' }, videostatsWatchtimeUrl: { baseUrl: 'https://s.youtube.com/api/stats/watchtime?docid=x&ei=E' } } });
     if (url.indexOf('https://s.youtube.com/api/stats/') === 0) return { status: 204, body: '' };
@@ -2890,6 +2891,8 @@ async function main() {
     await t('summary: none without a key; the user\'s key (0600 file, header only) -> Gemini on the video\'s link in hello\'s language; plain text, kept 1 h; quota, bad key; Remove key; never the key or the text in the log', async () => {
         const id = 'dQw4w9WgXcQ', f = path.join(d.opts.stateDir, 'gemini.json');
         try { fs.unlinkSync(f); } catch (e) { /* none */ }
+        const acctWas = fs.existsSync(d.opts.accountFile) ? fs.readFileSync(d.opts.accountFile) : null;
+        if (acctWas) fs.unlinkSync(d.opts.accountFile);   // (signed out: the key's path; YouTube's Ask is the next test's)
         d.gkey = undefined; d.summaryKept = {}; c.clear(); yt.calls.length = 0; logs.length = 0;
         c.send({ cmd: 'hello', app: '0.4.0' });
         await c.waitFor((x) => x.ev === 'gemini' && x.set === false);
@@ -2914,7 +2917,7 @@ async function main() {
         c.clear();
         c.send({ cmd: 'summary', id: id });
         const e = await c.waitFor((x) => x.ev === 'summary');
-        assert.deepStrictEqual(e, { ev: 'summary', id: id, text: 'A song\n- Rick sings\n\n- never gives up' }, 'no markdown, no thoughts');
+        assert.deepStrictEqual(e, { ev: 'summary', id: id, text: 'A song\n- Rick sings\n\n- never gives up', from: 'gemini' }, 'no markdown, no thoughts');
         const g = yt.calls.filter((x) => /generativelanguage/.test(x.url));
         assert.strictEqual(g.length, 1);
         assert.strictEqual(g[0].url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent', 'the key never in the URL');
@@ -2983,6 +2986,44 @@ async function main() {
         assert.ok(all.indexOf(GKEY) < 0 && all.indexOf('Rick') < 0 && all.indexOf('Once.') < 0, 'neither the key nor the text logged: ' + all);
         assert.ok(/summary: 37 chars/.test(all) && /summary: HTTP 429 \(quota\)/.test(all) && /gemini key removed/.test(all), all);
         yt.gemini = null;
+        if (acctWas) fs.writeFileSync(d.opts.accountFile, acctWas, { mode: 0o600 });
+    });
+
+    await t('summary: signed in, YouTube\'s own Ask (its TV app\'s Gemini): /next\'s Summarize chip -> get_panel, in hello\'s language, no key; not offered: noask, or the Gemini key when there is one', async () => {
+        const id = 'dQw4w9WgXcQ', af = d.opts.accountFile, was = fs.existsSync(af) ? fs.readFileSync(af) : null;
+        fs.writeFileSync(af, JSON.stringify({ cid: 'x', sec: 'y', access: 'ASK-ACCESS', refresh: 'R', exp: Date.now() + 1e7 }), { mode: 0o600 });
+        d.setGeminiKey(null); d.summaryKept = {}; yt.calls.length = 0; logs.length = 0;
+        const chip = (cid, text, cont) => ({ id: cid, text: { content: text }, continuation: cont });
+        let chips = [chip('1597', 'Recommend related', 'C-REL'), chip('0597', 'Résume la vidéo', 'C-SUM')];
+        yt.next = () => ({ status: 200, body: JSON.stringify({ engagementPanels: [{ engagementPanelSectionListRenderer: { footer: { chatInputViewModel: { suggestedChips: { youChatItemViewModel: { chipsData: { chipData: chips } } } } } } }] }) });
+        const seg = (t, ts) => ({ insertItemSectionContent: { contents: [{ youChatItemViewModel: { videoMomentsData: { videoMoments: [{ transcriptSegmentViewModel: { attributedText: { content: t }, timestamp: ts } }] } } }] } });
+        yt.panel = () => ({ status: 200, body: JSON.stringify({ continuationContents: { itemSectionContinuation: { contents: [{ youChatItemViewModel: { chipsData: { chipData: [chip('0', 'Who directed it?', 'X')] } } }] } },
+            onResponseReceivedCommand: { listMutationCommand: { operations: { operations: [seg('Un clip de 1987.', '0:00'), seg('  Il a **un** milliard de vues.', '1:20'), { removeItem: {} }] } } } }) });
+        c.clear();
+        c.send({ cmd: 'hello', app: '0.4.0', lang: 'fr', region: 'BE' });
+        await c.waitFor((x) => x.ev === 'hello');
+        c.clear();
+        c.send({ cmd: 'summary', id: id });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'summary'), { ev: 'summary', id: id, text: 'Un clip de 1987.\n- Il a un milliard de vues.', from: 'youtube' });
+        const nx = yt.calls.filter((x) => /\/next$/.test(x.url)).pop(), gp = yt.calls.filter((x) => /get_panel$/.test(x.url)).pop();
+        assert.strictEqual(nx.headers.Authorization, 'Bearer ASK-ACCESS');
+        assert.deepStrictEqual([nx.body.videoId, nx.body.context.client.clientName, nx.body.context.client.hl, nx.body.context.client.gl], [id, 'TVHTML5', 'fr', 'BE']);
+        assert.deepStrictEqual([gp.body.continuation, gp.headers.Authorization], ['C-SUM', 'Bearer ASK-ACCESS'], 'the Summarize chip (id 0...), not the first one');
+        assert.ok(!yt.calls.some((x) => /generativelanguage/.test(x.url)), 'no key, no Gemini API');
+        // not offered (no chips): noask; with a key: the key's Gemini instead
+        chips = []; d.summaryKept = {}; c.clear();
+        c.send({ cmd: 'summary', id: id });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'summary'), { ev: 'summary', id: id, error: 'noask' });
+        d.setGeminiKey(GKEY); d.summaryKept = {}; c.clear();
+        yt.gemini = () => ({ status: 200, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: 'From the key.' }] } }] }) });
+        c.send({ cmd: 'summary', id: id });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'summary' && !x.error), { ev: 'summary', id: id, text: 'From the key.', from: 'gemini' });
+        const all = logs.join('\n');
+        assert.ok(/summary: youtube 44 chars/.test(all) && /summary: youtube noask/.test(all) && all.indexOf('1987') < 0 && all.indexOf('ASK-ACCESS') < 0, all);
+        d.setGeminiKey(null); yt.gemini = null; yt.panel = null; yt.next = null; d.summaryKept = {};
+        if (was) fs.writeFileSync(af, was, { mode: 0o600 }); else fs.unlinkSync(af);
+        c.send({ cmd: 'hello', app: '0.4.0' });
+        await waitUntil(() => d.hl === null);
     });
 
     await t('hl / gl from hello reach feeds, search and related; the Playlists page stays English; no hello: hl en, no gl; caps related + hist', async () => {

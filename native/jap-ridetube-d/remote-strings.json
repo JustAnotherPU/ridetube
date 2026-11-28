@@ -30,7 +30,7 @@
   "Too fast: wait a moment": "Trop rapide : patientez un instant",
   "Gemini key saved on the car": "Clé Gemini enregistrée dans la voiture",
   "The car could not save the key": "La voiture n'a pas pu enregistrer la clé",
-  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "Une clé API Gemini collée ici active les résumés de vidéos (gratuite sur aistudio.google.com/apikey).",
+  "Video summaries come with the YouTube account. Without one, a Gemini API key pasted here turns them on (free at aistudio.google.com/apikey).": "Les résumés de vidéos viennent avec le compte YouTube. Sans compte, une clé API Gemini collée ici les active (gratuite sur aistudio.google.com/apikey).",
   "That looks like a Gemini key: paste the key alone": "Cela ressemble à une clé Gemini : collez la clé seule"
  },
  "nl": {
@@ -64,7 +64,7 @@
   "Too fast: wait a moment": "Te snel: wacht even",
   "Gemini key saved on the car": "Gemini-sleutel opgeslagen in de auto",
   "The car could not save the key": "De auto kon de sleutel niet opslaan",
-  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "Een Gemini API-sleutel die je hier plakt, zet videosamenvattingen aan (gratis op aistudio.google.com/apikey).",
+  "Video summaries come with the YouTube account. Without one, a Gemini API key pasted here turns them on (free at aistudio.google.com/apikey).": "Videosamenvattingen komen met het YouTube-account. Zonder account zet een Gemini API-sleutel die je hier plakt ze aan (gratis op aistudio.google.com/apikey).",
   "That looks like a Gemini key: paste the key alone": "Dat lijkt op een Gemini-sleutel: plak alleen de sleutel"
  },
  "de": {
@@ -98,7 +98,7 @@
   "Too fast: wait a moment": "Zu schnell: kurz warten",
   "Gemini key saved on the car": "Gemini-Schlüssel im Auto gespeichert",
   "The car could not save the key": "Das Auto konnte den Schlüssel nicht speichern",
-  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "Ein hier eingefügter Gemini-API-Schlüssel schaltet Videozusammenfassungen ein (kostenlos auf aistudio.google.com/apikey).",
+  "Video summaries come with the YouTube account. Without one, a Gemini API key pasted here turns them on (free at aistudio.google.com/apikey).": "Videozusammenfassungen kommen mit dem YouTube-Konto. Ohne Konto schaltet ein hier eingefügter Gemini-API-Schlüssel sie ein (kostenlos auf aistudio.google.com/apikey).",
   "That looks like a Gemini key: paste the key alone": "Das sieht wie ein Gemini-Schlüssel aus: nur den Schlüssel einfügen"
  },
  "es": {
@@ -132,7 +132,7 @@
   "Too fast: wait a moment": "Demasiado rápido: espera un momento",
   "Gemini key saved on the car": "Clave de Gemini guardada en el coche",
   "The car could not save the key": "El coche no pudo guardar la clave",
-  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "Una clave de API de Gemini pegada aquí activa los resúmenes de vídeos (gratis en aistudio.google.com/apikey).",
+  "Video summaries come with the YouTube account. Without one, a Gemini API key pasted here turns them on (free at aistudio.google.com/apikey).": "Los resúmenes de vídeos vienen con la cuenta de YouTube. Sin cuenta, una clave API de Gemini pegada aquí los activa (gratis en aistudio.google.com/apikey).",
   "That looks like a Gemini key: paste the key alone": "Parece una clave de Gemini: pega solo la clave"
  },
  "it": {
@@ -166,7 +166,7 @@
   "Too fast: wait a moment": "Troppo veloce: attendi un attimo",
   "Gemini key saved on the car": "Chiave Gemini salvata nell'auto",
   "The car could not save the key": "L'auto non è riuscita a salvare la chiave",
-  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "Una chiave API di Gemini incollata qui attiva i riassunti dei video (gratis su aistudio.google.com/apikey).",
+  "Video summaries come with the YouTube account. Without one, a Gemini API key pasted here turns them on (free at aistudio.google.com/apikey).": "I riassunti dei video arrivano con l'account YouTube. Senza account, una chiave API Gemini incollata qui li attiva (gratis su aistudio.google.com/apikey).",
   "That looks like a Gemini key: paste the key alone": "Sembra una chiave Gemini: incolla solo la chiave"
  },
  "pt": {
@@ -200,7 +200,7 @@
   "Too fast: wait a moment": "Demasiado rápido: aguarde um momento",
   "Gemini key saved on the car": "Chave do Gemini guardada no carro",
   "The car could not save the key": "O carro não conseguiu guardar a chave",
-  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "Uma chave de API do Gemini colada aqui ativa os resumos de vídeos (grátis em aistudio.google.com/apikey).",
+  "Video summaries come with the YouTube account. Without one, a Gemini API key pasted here turns them on (free at aistudio.google.com/apikey).": "Os resumos de vídeos vêm com a conta do YouTube. Sem conta, uma chave de API do Gemini colada aqui ativa-os (grátis em aistudio.google.com/apikey).",
   "That looks like a Gemini key: paste the key alone": "Parece uma chave do Gemini: cole apenas a chave"
  },
  "ru": {
@@ -234,7 +234,7 @@
   "Too fast: wait a moment": "Слишком быстро: подождите немного",
   "Gemini key saved on the car": "Ключ Gemini сохранён в машине",
   "The car could not save the key": "Машина не смогла сохранить ключ",
-  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "Вставленный сюда ключ API Gemini включает краткие пересказы видео (бесплатно на aistudio.google.com/apikey).",
+  "Video summaries come with the YouTube account. Without one, a Gemini API key pasted here turns them on (free at aistudio.google.com/apikey).": "Пересказы видео работают с аккаунтом YouTube. Без аккаунта их включает ключ API Gemini, вставленный здесь (бесплатно на aistudio.google.com/apikey).",
   "That looks like a Gemini key: paste the key alone": "Похоже на ключ Gemini: вставьте только ключ"
  },
  "zh-CN": {
@@ -268,7 +268,7 @@
   "Too fast: wait a moment": "太快了：请稍等",
   "Gemini key saved on the car": "Gemini 密钥已保存到汽车",
   "The car could not save the key": "汽车无法保存密钥",
-  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "在此粘贴 Gemini API 密钥即可开启视频摘要（可在 aistudio.google.com/apikey 免费获取）。",
+  "Video summaries come with the YouTube account. Without one, a Gemini API key pasted here turns them on (free at aistudio.google.com/apikey).": "视频摘要随 YouTube 账号提供。没有账号时，在此粘贴 Gemini API 密钥即可开启（在 aistudio.google.com/apikey 免费获取）。",
   "That looks like a Gemini key: paste the key alone": "这看起来像 Gemini 密钥：请只粘贴密钥"
  },
  "ko": {
@@ -302,7 +302,7 @@
   "Too fast: wait a moment": "너무 빠릅니다: 잠시 기다리세요",
   "Gemini key saved on the car": "Gemini 키가 차에 저장되었습니다",
   "The car could not save the key": "차가 키를 저장하지 못했습니다",
-  "A Gemini API key pasted here turns on video summaries (free at aistudio.google.com/apikey).": "여기에 Gemini API 키를 붙여 넣으면 동영상 요약이 켜집니다(aistudio.google.com/apikey에서 무료).",
+  "Video summaries come with the YouTube account. Without one, a Gemini API key pasted here turns them on (free at aistudio.google.com/apikey).": "동영상 요약은 YouTube 계정으로 제공됩니다. 계정이 없으면 여기에 Gemini API 키를 붙여 넣어 켤 수 있습니다(aistudio.google.com/apikey에서 무료).",
   "That looks like a Gemini key: paste the key alone": "Gemini 키로 보입니다: 키만 붙여 넣으세요"
  }
 }

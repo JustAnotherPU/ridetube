@@ -27,7 +27,7 @@
  *                         hello's clock "2026-10-13", then clock{clock|null}: the head unit's clock is wrong and the
  *                         service skips the certificate dates (main.js warns the driver); an older service: never
  *                         health{key,ok,text} per check, then health{done:true}; related{id,items|error}
- *                         comments{id,items:[{a,t,l}]|error}; summary{id,text|error:nokey|badkey|quota|failed|offline}
+ *                         comments{id,items:[{a,t,l}]|error}; summary{id,text,from|error:nokey|noask|badkey|quota|failed|offline}
  *                         gemini{set}: whether the service holds a Gemini key (after hello, and when it changes)
  *                         library{items:[{id,title,channel,duration_s,ready,pct?,error?,auto?}]}: the downloads, newest
  *                         first, on every change; auto_download{max}; error{msg,offline:true}: a play failed with no network
@@ -206,6 +206,7 @@ class Model {
             if (this.state === 'playing' && was !== 'playing' && was !== 'paused') { this.videoOn = null; this._video(); }
         } else if (m.ev === 'auth') {
             this.auth = { state: String(m.state || 'signed_out'), code: m.code ? String(m.code) : null, url: typeof m.url === 'string' ? m.url : null, msg: m.msg ? String(m.msg) : null };
+            if (this.notes && this.notes.summary && !this.notes.summary.loading) this.notes.summary = null;   // (YouTube's Ask is the account's: asked again)
             if (this.auth.state !== 'signed_in') { this.feeds = {}; this.chans = null; this.chan = null; this.pls = null; this.plist = null; this._prune(); }   // signed out: nobody's feed left on screen
         } else if (m.ev === 'channels') {
             if (!this.chans) return;
@@ -556,6 +557,8 @@ class Model {
         this.gemini = m.set === true;
         if (this.notes) this.notes.summary = null;   // asked again with the new key (an ask under way was the old key's)
     }
+    /** a summary can be asked: YouTube's Ask on the account, or the user's Gemini key */
+    sumReady() { return this.gemini || this.auth.state === 'signed_in'; }
     /** the Remove key button: the service forgets the Gemini key */
     removeGeminiKey() { return this.can('summary') && this.send({ cmd: 'gemini_key', key: null }); }
     /** run the service's health check (rows replace the last run's as they come); never two at once */

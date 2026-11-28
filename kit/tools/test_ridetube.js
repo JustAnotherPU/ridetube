@@ -989,6 +989,7 @@ async function appFrames() {
         speedH({ speedVehicleCentreOfGravity: 0 });   // (parked: the picture, so the pane)
         d.send({ ev: 'hello', service: '0.5.9', caps: ['loop', 'comments', 'summary'] });
         d.send({ ev: 'gemini', set: false });
+        d.send({ ev: 'auth', state: 'signed_out' });   // (no account, no key: the hint first)
         d.send({ ev: 'state', state: 'playing', id: 'ZYXWVUTSRQP' }); d.send({ ev: 'time', elapsed: 1000, total: 200000 });
         for (let k = 0; k < 10 && !frame().vrect; k++) { await sleep(300); await hu.loopFn(); }
         disp.onPageFocus('ov:play'); await hu.loopFn();
@@ -1054,6 +1055,18 @@ async function appFrames() {
         assert.ok(at(/^ov:pane$/), 'parked again: the pane back');
         at(/^ov:pclose$/).run(); await sleep(50); await hu.loopFn();
         assert.ok(!at(/^ov:pane$/) && at(/^ov:repeat$/), 'closed: the full picture, Repeat back');
+        // signed in, no key: YouTube's own Ask (the summary tab first, asked at once)
+        d.send({ ev: 'gemini', set: false }); d.send({ ev: 'auth', state: 'signed_in' });
+        d.send({ ev: 'state', state: 'playing', id: 'SIGNEDIN001' });
+        await sleep(100); await hu.loopFn();
+        at(/^ov:notes$/).run();
+        await drawnUntil(() => d.cmds('summary').some((x) => x.id === 'SIGNEDIN001'), 'signed in: YouTube\'s summary asked, no key needed');
+        await sleep(300); await drawn();
+        assert.ok(texts.indexOf('Gemini is watching the video...') >= 0 && !texts.some((x) => /aistudio/.test(x)), 'no key hint: ' + texts.join('|'));
+        d.send({ ev: 'summary', id: 'SIGNEDIN001', error: 'noask' });
+        await sleep(300); await drawn();
+        assert.ok(texts.join(' ').indexOf('YouTube does not offer a summary for this video') >= 0, texts.join('|'));
+        at(/^ov:pclose$/).run(); await sleep(50); await hu.loopFn();
         d.send({ ev: 'hello', service: '0.5.8', caps: ['loop'] });
         await sleep(100); await hu.loopFn();
         assert.ok(!at(/^ov:notes$/), 'an older service: no Comments');

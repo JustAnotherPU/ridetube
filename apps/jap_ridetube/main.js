@@ -723,7 +723,7 @@ mgu.run({
         function togglePane() {
             paneOn = !paneOn; paneTop = 0;
             if (paneOn) sumAt = { id: model.id, t: 0 };   // (opened: asked now)
-            if (paneOn && !paneTab) paneTab = model.gemini && model.can('summary') ? 'summary' : 'comments';
+            if (paneOn && !paneTab) paneTab = model.sumReady() && model.can('summary') ? 'summary' : 'comments';
         }
         let ovUntil = 0, qrUntil = 0, qrAt = 0;   // qrUntil: the On phone QR card shows until then; qrAt: the time it links to
         function wake() { ovUntil = Date.now() + OVERLAY_MS; dirty = true; kick(); }
@@ -1726,7 +1726,7 @@ mgu.run({
             if (!tabs.some((t) => t[0] === paneTab)) paneTab = tabs[0][0];
             const id = model.id;
             if (!sumAt || sumAt.id !== id) sumAt = { id, t: Date.now() + SUM_DWELL_MS };
-            const wantSum = paneTab === 'summary' && model.gemini && Date.now() >= sumAt.t;
+            const wantSum = paneTab === 'summary' && model.sumReady() && Date.now() >= sumAt.t;
             if (paneTab === 'comments' || wantSum) model.loadNotes(id, paneTab);
             cv.fillRect(x0, 0, w, SH, '#0f0f0ff4');
             let tx = x0 + 24;
@@ -1769,24 +1769,24 @@ mgu.run({
                 cv.roundRect(x0 + w - 10, y0 + (th - kh) * paneTop / last, 4, kh, 2, '#ffffff55');
             }
             const st = model.notes && model.notes.id === id ? model.notes[paneTab] : null;
-            const retry = st && st.error && !(paneTab === 'summary' && st.error === 'nokey');
+            const retry = st && st.error && !(paneTab === 'summary' && (st.error === 'nokey' || st.error === 'noask'));
             tg(x0, y0, w, y1 - y0, run(() => { if (retry) model.loadNotes(id, paneTab, true); }), 'ov:pane', 0, (d) => { paneTop += d * 3; wake(); });
             paneBody = { x0, y0, y1, s };
         }
         // the pane's text as lines {t, size, c (colour), b (bold), ind (indent), h (height)}, wrapped to maxW; kept
         // while nothing it shows changed (paragraph() measures every word)
         const SUM_ERR = { badkey: 'Gemini refused the key: paste a new one on the Phone remote page', quota: 'The Gemini key has no free quota left for now: try again later',
-            failed: 'Gemini could not sum up this video - tap to try again', offline: 'No connection - tap to try again' };
+            failed: 'Gemini could not sum up this video - tap to try again', noask: 'YouTube does not offer a summary for this video', offline: 'No connection - tap to try again' };
         function paneLines(cv, maxW) {
             const n = model.notes && model.notes.id === model.id ? model.notes : null, st = n ? n[paneTab] : null;
-            const key = [paneTab, model.id, model.gemini, maxW, !!st, st && st.loading, st && st.error, st && st.items.length, st && st.text.length].join('|');
+            const key = [paneTab, model.id, model.sumReady(), maxW, !!st, st && st.loading, st && st.error, st && st.items.length, st && st.text.length].join('|');
             if (paneMemo.k === key) return paneMemo.lines;
             const out = [], gap = (h) => out.push({ t: '', h: h || 14 });
             const para = (text, size, c, o) => paragraph(cv, text, size, maxW - ((o && o.ind) || 0)).forEach((t) => out.push(Object.assign({ t: fit(cv, t, size, maxW, LIT), size, c, h: Math.round(size * 1.4) }, o || {})));
             const say = (k) => para(translate(k), 24, C.dim);
             if (paneTab === 'summary') {
                 para(translate('Summary by Gemini'), 22, C.dim, { b: true }); gap(8);
-                if (!model.gemini) say('Get a free Gemini API key at aistudio.google.com/apikey, then paste it on the Phone remote page (in the menu). Gemini then sums up each video here.');
+                if (!model.sumReady()) say('Sign in to YouTube (in the menu) and Gemini sums up each video here, as in the YouTube app. Without an account: a free Gemini API key (aistudio.google.com/apikey) pasted on the Phone remote page.');
                 else if (!st || st.loading) say('Gemini is watching the video...');
                 else if (st.error) say(SUM_ERR[st.error] || SUM_ERR.failed);
                 else st.text.split('\n').forEach((l) => {

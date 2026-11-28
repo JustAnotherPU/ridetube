@@ -6,7 +6,7 @@ A side pane in the player with the video's top comments and a summary written by
 
 - Comments is a new button in the player's top bar. It opens a pane on the right of the screen with two tabs, Summary and Comments. The video gets narrower and stays playing. Turn the knob on the pane or drag it with a finger to scroll.
 - Comments shows the video's top 40 comments, with the author and the like count, in the app's language.
-- Summary asks Google's Gemini to watch the video and sum it up in a few lines, in the app's language. It needs your own Gemini API key, which is free at aistudio.google.com/apikey. Turn on the Phone remote, open its page on your phone and paste the key into the box. The car keeps it (only the service can read it) and sends it to Google only. Remove key under the summary deletes it from the car.
+- Summary is YouTube's own Gemini summary, the one behind the Ask button in YouTube's TV apps, in the app's language. It comes with the YouTube account RideTube is signed in to, with nothing to set up. Without an account, or where YouTube does not offer it, your own Gemini API key does it instead (free at aistudio.google.com/apikey): turn on the Phone remote, open its page on your phone and paste the key into the box. The car keeps it (only the service can read it) and sends it to Google only. Remove key under the summary deletes it from the car.
 - The pane only shows while the picture shows. In podcast mode (driving) it is hidden.
 - With the pane open, Repeat is only in the menu, to leave room for the other controls.
 - Needs service 0.5.9. With an older service the button doesn't show.

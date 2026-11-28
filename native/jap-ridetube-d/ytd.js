@@ -2170,9 +2170,10 @@ Daemon.prototype.comments = async function (id) {
     keep(c, key, { items: items }, RELATED_KEEP);
     return this.emit({ ev: 'comments', id: id, items: items });
 };
-// `summary` {id} -> summary{id, text} or summary{id, error: nokey|badkey|quota|failed|offline}: Gemini watches the
-// video (its YouTube link) and sums it up in hello's language. The user's own Gemini API key (state/gemini.json, 0600,
-// pasted on the phone page): never in the app, a log line or a report. One ask per video at a time, kept 1 h
+// `summary` {id} -> summary{id, text, from: youtube|gemini} or summary{id, error: nokey|noask|badkey|quota|failed|offline}:
+// YouTube's Ask on the signed-in account, else Gemini watches the video (its YouTube link) on the user's own Gemini API
+// key (state/gemini.json, 0600, pasted on the phone page: never in the app, a log line or a report). Hello's language;
+// one ask per video at a time, kept 1 h (a failure 5 min)
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent';
 const GEMINI_KEY_RE = /^AIza[0-9A-Za-z_-]{35}$/;
 const SUMMARY_KEEP = 3600000, SUMMARY_FAIL_KEEP = 300000, SUMMARY_MS = 120000, SUMMARY_CHARS = 4000;
@@ -2206,37 +2207,90 @@ function plainSummary(t) {
     return String(t).replace(/\r/g, '').split('\n').map((l) => l.replace(/^\s*#+\s*/, '').replace(/^\s*[*•]\s+/, '- ').replace(/\*\*|__|`/g, '').trimRight())
         .join('\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, SUMMARY_CHARS);
 }
-Daemon.prototype.summary = async function (id) {
-    if (!ID_RE.test(String(id))) return this.emit({ ev: 'summary', id: String(id), error: 'bad id' });
-    const gk = this.geminiKey();
-    if (!gk) return this.emit({ ev: 'summary', id: id, error: 'nokey' });
-    const lang = LANG_NAMES[this.hl] || 'English', key = id + '/' + lang, c = this.summaryKept || (this.summaryKept = {});
-    const k = kept(c, key, SUMMARY_KEEP);
-    if (k) return this.emit(k.error ? { ev: 'summary', id: id, error: k.error } : { ev: 'summary', id: id, text: k.text });
-    const busy = this.summaryBusy || (this.summaryBusy = {});
-    if (busy[key]) return undefined;   // its answer comes
-    busy[key] = true;
+// YouTube's own Ask (Gemini) on the signed-in account, as its TV app: /next carries the Ask panel's suggested chips
+// (the first sums the video up, in hello's language), get_panel on its continuation gives the answer's parts, each
+// with the moment it is about. -> {text} | {error: 'noask'} (not offered for this video or account) | null (signed out)
+function askChip(j) {
+    let chip = null;
+    (function walk(o) {
+        if (chip || !o || typeof o !== 'object') return;
+        const cs = o.suggestedChips && ((((o.suggestedChips.youChatItemViewModel || {}).chipsData) || {}).chipData);
+        if (Array.isArray(cs) && cs.length) { const c = cs.filter((x) => /^0/.test(String(x && x.id)))[0] || cs[0]; chip = c && typeof c.continuation === 'string' ? c.continuation : null; return; }
+        Object.keys(o).forEach((k) => walk(o[k]));
+    })(j);
+    return chip;
+}
+function askText(j) {
+    const parts = [];
+    (function walk(o) {
+        if (!o || typeof o !== 'object') return;
+        const t = o.transcriptSegmentViewModel && ((o.transcriptSegmentViewModel.attributedText || {}).content);
+        if (typeof t === 'string' && t.trim()) { parts.push(t.trim()); return; }
+        Object.keys(o).forEach((k) => walk(o[k]));
+    })(j.onResponseReceivedCommand);
+    return plainSummary(parts.map((t, i) => (i ? '- ' : '') + t).join('\n'));   // the first: what it is about, then points
+}
+Daemon.prototype.askSummary = async function (id) {
+    let tok;
+    try { tok = await this.account.token(false); } catch (e) { if (e.signedOut) return null; throw e; }
+    const H = { Authorization: 'Bearer ' + tok }, client = tvClient(this.hl, this.gl);
+    const n = await this.account.json('POST', YT + '/youtubei/v1/next', { context: { client: client }, videoId: id }, H);
+    if (n.status !== 200 || !n.j) throw new Error('ask next ' + n.status);
+    const chip = askChip(n.j);
+    if (!chip) return { error: 'noask' };
+    const r = await this.account.json('POST', YT + '/youtubei/v1/get_panel', { context: { client: client }, continuation: chip }, H);
+    if (r.status !== 200 || !r.j) throw new Error('ask panel ' + r.status);
+    const text = askText(r.j);
+    return text ? { text: text } : { error: 'failed' };
+};
+// the user's own Gemini key (no account, or Ask not offered) -> {text} | {error: badkey|quota|failed} | undefined (the
+// key changed meanwhile: that answer is not for it)
+Daemon.prototype.geminiSummary = async function (id, lang, gk) {
     const prompt = 'Summarise this YouTube video for someone in a car, in ' + lang + '. First one sentence saying what it is about, '
         + 'then 4 to 8 short points, each on its own line starting with "- ". Plain text only: no markdown, no emoji, no title.';
     const body = { contents: [{ parts: [{ fileData: { fileUri: 'https://www.youtube.com/watch?v=' + id } }, { text: prompt }] }],
         generationConfig: { maxOutputTokens: 8192, mediaResolution: 'MEDIA_RESOLUTION_LOW' } };
+    const r = await this.opts.ytRequest('POST', this.opts.geminiUrl || GEMINI_URL, { 'x-goog-api-key': gk, 'User-Agent': 'jap-ridetube-d' }, body, SUMMARY_MS);
+    let j = null;
+    try { j = JSON.parse(r.body); } catch (e) { /* not JSON */ }
+    if (this.gkey !== gk) return undefined;
+    if (r.status !== 200) {
+        const why = r.status === 429 ? 'quota' : (r.status === 400 && /API_KEY_INVALID|API key not valid/.test(r.body)) || r.status === 401 || r.status === 403 ? 'badkey' : 'failed';
+        this.log('summary: HTTP ' + r.status + ' (' + why + ')');
+        return { error: why };
+    }
+    const parts = (((((j || {}).candidates || [])[0] || {}).content || {}).parts) || [];
+    const text = plainSummary(parts.filter((p) => p && !p.thought && typeof p.text === 'string').map((p) => p.text).join(''));
+    if (!text) this.log('summary: empty answer');
+    return text ? { text: text } : { error: 'failed' };
+};
+// `summary`: YouTube's Ask on the account first (free, what its TV app shows); the Gemini key where that is not there
+Daemon.prototype.summary = async function (id) {
+    if (!ID_RE.test(String(id))) return this.emit({ ev: 'summary', id: String(id), error: 'bad id' });
+    const lang = LANG_NAMES[this.hl] || 'English', key = id + '/' + (this.hl || '') + '/' + (this.gl || ''), c = this.summaryKept || (this.summaryKept = {});
+    const k = kept(c, key, SUMMARY_KEEP);
+    if (k) return this.emit(k.error ? { ev: 'summary', id: id, error: k.error } : { ev: 'summary', id: id, text: k.text, from: k.from });
+    const busy = this.summaryBusy || (this.summaryBusy = {});
+    if (busy[key]) return undefined;   // its answer comes
+    busy[key] = true;
     try {
-        const r = await this.opts.ytRequest('POST', this.opts.geminiUrl || GEMINI_URL, { 'x-goog-api-key': gk, 'User-Agent': 'jap-ridetube-d' }, body, SUMMARY_MS);
-        let j = null;
-        try { j = JSON.parse(r.body); } catch (e) { /* not JSON */ }
-        if (this.gkey !== gk) return undefined;   // the key changed meanwhile: that answer is not for it
-        if (r.status !== 200) {
-            const why = r.status === 429 ? 'quota' : (r.status === 400 && /API_KEY_INVALID|API key not valid/.test(r.body)) || r.status === 401 || r.status === 403 ? 'badkey' : 'failed';
-            this.log('summary: HTTP ' + r.status + ' (' + why + ')');
-            keep(c, key, { error: why, t: Date.now() - SUMMARY_KEEP + SUMMARY_FAIL_KEEP }, SUMMARY_KEEP);
-            return this.emit({ ev: 'summary', id: id, error: why });
+        let out = await this.askSummary(id), from = 'youtube';
+        if (out && out.text) this.log('summary: youtube ' + out.text.length + ' chars');
+        else if (out) this.log('summary: youtube ' + out.error);
+        const gk = this.geminiKey();
+        if ((!out || out.error) && gk) {
+            from = 'gemini';
+            out = await this.geminiSummary(id, lang, gk);
+            if (out === undefined) return undefined;   // the key changed meanwhile: the app asks again
+            if (out.text) this.log('summary: ' + out.text.length + ' chars');
         }
-        const parts = (((((j || {}).candidates || [])[0] || {}).content || {}).parts) || [];
-        const text = plainSummary(parts.filter((p) => p && !p.thought && typeof p.text === 'string').map((p) => p.text).join(''));
-        if (!text) { this.log('summary: empty answer'); keep(c, key, { error: 'failed', t: Date.now() - SUMMARY_KEEP + SUMMARY_FAIL_KEEP }, SUMMARY_KEEP); return this.emit({ ev: 'summary', id: id, error: 'failed' }); }
-        this.log('summary: ' + text.length + ' chars');
-        keep(c, key, { text: text }, SUMMARY_KEEP);
-        return this.emit({ ev: 'summary', id: id, text: text });
+        if (!out) out = { error: 'nokey' };   // signed out and no key
+        if (out.error) {
+            if (out.error !== 'nokey') keep(c, key, { error: out.error, t: Date.now() - SUMMARY_KEEP + SUMMARY_FAIL_KEEP }, SUMMARY_KEEP);
+            return this.emit({ ev: 'summary', id: id, error: out.error });
+        }
+        keep(c, key, { text: out.text, from: from }, SUMMARY_KEEP);
+        return this.emit({ ev: 'summary', id: id, text: out.text, from: from });
     } catch (e) {
         this.log('summary: ' + String(e.message).replace(/AIza[0-9A-Za-z_-]+/g, '<key>'));
         return this.emit({ ev: 'summary', id: id, error: e.noUid ? e.message : 'offline' });
