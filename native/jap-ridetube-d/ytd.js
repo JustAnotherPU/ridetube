@@ -2044,7 +2044,10 @@ Daemon.prototype.onLine = function (line) {
     case 'hello': return this.hello(m);
     case 'health': return this.health();
     case 'related': return this.related(m.id);
-    case 'comments': return this.comments(m.id);
+    case 'comments': return this.comments(m.id, m.sort);
+    case 'replies': return this.replies(m.id, m.c, m.sort);
+    case 'avatar': return this.avatar(m.u);
+    case 'moments': return this.moments(m.id);
     case 'summary': return this.summary(m.id);
     case 'ask': return this.ask(m.id);
     case 'ask_chip': return this.askChip(m.id, m.i);
@@ -2102,12 +2105,17 @@ Daemon.prototype.related = async function (id) {
     c[key] = { t: Date.now(), g: g, items: items };
     return this.emit({ ev: 'related', id: id, items: items });
 };
-// `comments` {id} -> comments{id, items:[{a: author, t: text, l: likes "1.2K"}]} or comments{id, error}: the watch
-// page's top comments, as the WEB client reads them (the TV client has none). Anonymous, in hello's language; kept
-// 10 min per video and language. Only lengths are logged (a report carries the log)
+// `comments` {id, sort} -> comments{id, sort, items:[{a: author, t: text, l: likes "1.2K", r: replies, w: when, i: its
+// id, p: its author's picture}], count} or comments{id, error}: the watch page's comments, as the WEB client reads
+// them (the TV client has none): top ones, or sort 'new' the newest (the sort menu's second item). Anonymous, in
+// hello's language; kept 10 min per video, language and sort, with each thread's replies continuation (`replies`).
+// Only lengths are logged (a report carries the log)
 const WEB_CLIENT = { clientName: 'WEB', clientVersion: '2.20261120.01.00' };
 const WEB_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-const COMMENTS_MAX = 40, COMMENT_CHARS = 600, KEEP_MAX = 30;
+const COMMENTS_MAX = 40, COMMENT_CHARS = 600, KEEP_MAX = 30, REPLIES_MAX = 20;
+const COMMENT_ID_RE = /^[\w-]{10,60}$/;
+// a commenter's picture as the comments answer gives it (YouTube's image hosts only: `avatar` fetches it)
+const AVATAR_RE = /^https:\/\/yt[34]\.(?:ggpht|googleusercontent)\.com\/[\w\-/.=~]{1,300}$/;
 // the comments' continuation token in a /next answer: the comment section's continuation item
 // the comment count the watch page shows ("556", "2,4 k"), in the comments panel's header; '' when none
 function commentsCount(j) {
@@ -2145,10 +2153,39 @@ function commentItems(j) {
         if (!p || out.length >= COMMENTS_MAX) return;
         const t = String(((p.properties || {}).content || {}).content || '').replace(/\r/g, '').trim().slice(0, COMMENT_CHARS);
         if (!t) return;
-        const tb = p.toolbar || {};
+        const tb = p.toolbar || {}, cid = String((p.properties || {}).commentId || ''), av = String((p.author || {}).avatarThumbnailUrl || '');
         out.push({ a: String((p.author || {}).displayName || '').slice(0, 60), t: t, l: String(tb.likeCountNotliked || '').trim().slice(0, 12),
-            r: String(tb.replyCount || '').trim().slice(0, 12), w: String((p.properties || {}).publishedTime || '').trim().slice(0, 40) });
+            r: String(tb.replyCount || '').trim().slice(0, 12), w: String((p.properties || {}).publishedTime || '').trim().slice(0, 40),
+            i: COMMENT_ID_RE.test(cid) ? cid : '', p: AVATAR_RE.test(av) ? av : '' });
     });
+    return out;
+}
+// the sort menu's continuations in a comments answer (0: top, 1: newest); [] when it has none
+function commentsSorts(j) {
+    let out = null;
+    (function walk(o) {
+        if (out || !o || typeof o !== 'object') return;
+        const m = o.sortFilterSubMenuRenderer;
+        if (m && Array.isArray(m.subMenuItems)) { out = m.subMenuItems.map((x) => (((x || {}).serviceEndpoint || {}).continuationCommand || {}).token || null); return; }
+        Object.keys(o).forEach((k) => walk(o[k]));
+    })(j);
+    return out || [];
+}
+// each thread's replies continuation in a comments answer, by its comment's id
+function commentReplies(j) {
+    const out = {};
+    (function walk(o) {
+        if (!o || typeof o !== 'object') return;
+        const th = o.commentThreadRenderer;
+        if (th) {
+            const cid = ((th.commentViewModel || {}).commentViewModel || {}).commentId;
+            const tok = ((((th.replies || {}).commentRepliesRenderer || {}).contents) || [])
+                .map((x) => ((((x || {}).continuationItemRenderer || {}).continuationEndpoint || {}).continuationCommand || {}).token).filter((x) => typeof x === 'string')[0];
+            if (COMMENT_ID_RE.test(String(cid)) && tok) out[cid] = tok;
+            return;
+        }
+        Object.keys(o).forEach((k) => walk(o[k]));
+    })(j);
     return out;
 }
 // a kept answer cache (comments, summary): at most KEEP_MAX, each for ms
@@ -2159,32 +2196,90 @@ function keep(c, key, v, ms) {
     if (ks.length >= KEEP_MAX) delete c[ks[0]];
     c[key] = Object.assign({ t: Date.now() }, v);
 }
-Daemon.prototype.comments = async function (id) {
-    if (!ID_RE.test(String(id))) return this.emit({ ev: 'comments', id: String(id), error: 'bad id' });
-    const key = id + '/' + (this.hl || '') + '/' + (this.gl || ''), c = this.commentsKept || (this.commentsKept = {});
-    const k = kept(c, key, RELATED_KEEP);
-    if (k) return this.emit({ ev: 'comments', id: id, items: k.items, count: k.count });
+// the WEB client's /next, anonymous, in hello's language
+Daemon.prototype.webNext = function (b) {
     const client = Object.assign({}, WEB_CLIENT, this.hl ? { hl: this.hl } : {}, this.gl ? { gl: this.gl } : {});
-    const ask = (b) => this.account.json('POST', YT + '/youtubei/v1/next', Object.assign({ context: { client: client } }, b), { 'User-Agent': WEB_UA });
-    let items, count = '';
-    try {
-        const r = await ask({ videoId: id });
-        if (r.status !== 200 || !r.j) throw new Error('next ' + r.status);
-        count = commentsCount(r.j);
-        const tok = commentsToken(r.j);
-        if (!tok) items = [];   // comments turned off, or none
-        else {
-            const r2 = await ask({ continuation: tok });
-            if (r2.status !== 200 || !r2.j) throw new Error('comments ' + r2.status);
-            items = commentItems(r2.j);
-        }
-    } catch (e) {
-        this.log('comments: ' + e.message);
-        return this.emit({ ev: 'comments', id: id, error: e.noUid ? e.message : 'comments offline' });
+    return this.account.json('POST', YT + '/youtubei/v1/next', Object.assign({ context: { client: client } }, b), { 'User-Agent': WEB_UA });
+};
+// id's comments in sort's order -> {items, count, reps: {comment id: replies continuation}, replies: {}} (kept so)
+Daemon.prototype.commentsFetch = async function (id, sort) {
+    const r = await this.webNext({ videoId: id });
+    if (r.status !== 200 || !r.j) throw new Error('next ' + r.status);
+    const count = commentsCount(r.j), tok = commentsToken(r.j);
+    if (!tok) return { items: [], count: count, reps: {}, replies: {} };   // comments turned off, or none
+    let r2 = await this.webNext({ continuation: tok });
+    if (r2.status !== 200 || !r2.j) throw new Error('comments ' + r2.status);
+    const nt = sort === 'new' && commentsSorts(r2.j)[1];
+    if (nt) {
+        r2 = await this.webNext({ continuation: nt });
+        if (r2.status !== 200 || !r2.j) throw new Error('comments ' + r2.status);
     }
-    this.log('comments: ' + items.length);
-    keep(c, key, { items: items, count: count }, RELATED_KEEP);
-    return this.emit({ ev: 'comments', id: id, items: items, count: count });
+    return { items: commentItems(r2.j), count: count, reps: commentReplies(r2.j), replies: {} };
+};
+const commentsSort = (s) => (s === 'new' ? 'new' : 'top');
+Daemon.prototype.commentsKey = function (id, sort) { return id + '/' + (this.hl || '') + '/' + (this.gl || '') + '/' + sort; };
+Daemon.prototype.comments = async function (id, sort) {
+    sort = commentsSort(sort);
+    if (!ID_RE.test(String(id))) return this.emit({ ev: 'comments', id: String(id), error: 'bad id' });
+    const key = this.commentsKey(id, sort), c = this.commentsKept || (this.commentsKept = {});
+    let k = kept(c, key, RELATED_KEEP);
+    if (!k) {
+        try { keep(c, key, await this.commentsFetch(id, sort), RELATED_KEEP); } catch (e) {
+            this.log('comments: ' + e.message);
+            return this.emit({ ev: 'comments', id: id, sort: sort, error: e.noUid ? e.message : 'comments offline' });
+        }
+        k = c[key];
+        this.log('comments: ' + k.items.length);
+    }
+    return this.emit({ ev: 'comments', id: id, sort: sort, items: k.items, count: k.count });
+};
+// `replies` {id, c, sort} -> replies{id, c, items} (comment c's first replies, ≤ REPLIES_MAX, the comments' item
+// shape) or replies{id, c, error: none|offline|bad id}: the continuation the kept comments (of that sort) hold for
+// it, the comments asked again when they are gone. Kept with them
+Daemon.prototype.replies = async function (id, cid, sort) {
+    sort = commentsSort(sort);
+    if (!ID_RE.test(String(id)) || !COMMENT_ID_RE.test(String(cid))) return this.emit({ ev: 'replies', id: String(id), c: String(cid).slice(0, 60), error: 'bad id' });
+    const key = this.commentsKey(id, sort), c = this.commentsKept || (this.commentsKept = {});
+    try {
+        let k = kept(c, key, RELATED_KEEP);
+        if (!k) { keep(c, key, await this.commentsFetch(id, sort), RELATED_KEEP); k = c[key]; }
+        if (!k.replies[cid]) {
+            const tok = k.reps[cid];
+            if (!tok) return this.emit({ ev: 'replies', id: id, c: cid, error: 'none' });
+            const r = await this.webNext({ continuation: tok });
+            if (r.status !== 200 || !r.j) throw new Error('replies ' + r.status);
+            k.replies[cid] = commentItems(r.j).slice(0, REPLIES_MAX);
+            this.log('replies: ' + k.replies[cid].length);
+        }
+        return this.emit({ ev: 'replies', id: id, c: cid, items: k.replies[cid] });
+    } catch (e) {
+        this.log('replies: ' + e.message);
+        return this.emit({ ev: 'replies', id: id, c: cid, error: e.noUid ? e.message : 'offline' });
+    }
+};
+// `avatar` {u} -> avatar{u, w: 64, h: 64, rgba} (a comment's `p`: thumb.js --avatar, as the fetch uid, kept in
+// avatars/, the newest AVATARS_MAX) or nothing (the app keeps the initial). Only YouTube's image hosts (AVATAR_RE)
+const AVATAR_PX = 64, AVATAR_BYTES = AVATAR_PX * AVATAR_PX * 4, AVATARS_MAX = 300;
+Daemon.prototype.avatar = async function (u) {
+    if (typeof u !== 'string' || !AVATAR_RE.test(u)) return this.emit({ ev: 'error', cmd: 'avatar', msg: 'bad avatar' });
+    const dir = path.join(this.opts.cacheDir, 'avatars'), f = path.join(dir, crypto.createHash('sha256').update(u).digest('hex').slice(0, 32) + '.rgba');
+    let data = null;
+    try { data = fs.readFileSync(f); if (data.length !== AVATAR_BYTES) data = null; } catch (e) { /* not kept */ }
+    if (!data) {
+        const i = this.thumbN++ % this.thumbQ.length;   // (the thumbs' queues: at most 3 helpers at once)
+        const p = this.thumbQ[i].then(() => this.thumbFetch(['--avatar', u], AVATAR_BYTES));
+        this.thumbQ[i] = p.catch(() => {});
+        try { data = await p; } catch (e) { this.log('avatar: ' + String(e.message).replace(/https?:\S+/g, '<url>').slice(0, 120)); return undefined; }
+        try {
+            mkdirp(dir); fs.chmodSync(dir, 0o700); fs.writeFileSync(f, data, { mode: 0o600 });
+            const names = list(dir);
+            if (names.length > AVATARS_MAX) {
+                names.map((n) => { try { return { n: n, t: fs.statSync(path.join(dir, n)).mtime.getTime() }; } catch (e) { return { n: n, t: 0 }; } })
+                    .sort((x, y) => y.t - x.t).slice(AVATARS_MAX).forEach((x) => { try { fs.unlinkSync(path.join(dir, x.n)); } catch (e) { /* gone */ } });
+            }
+        } catch (e) { this.log('avatar cache: ' + e.message); }
+    }
+    return this.emit({ ev: 'avatar', u: u, w: AVATAR_PX, h: AVATAR_PX, rgba: data.toString('base64') });
 };
 // `summary` {id} -> summary{id, text, from: youtube|gemini} or summary{id, error: nokey|noask|badkey|quota|failed|offline}:
 // YouTube's Ask on the signed-in account, else Gemini watches the video (its YouTube link) on the user's own Gemini API
@@ -2256,8 +2351,36 @@ Daemon.prototype.askSummary = async function (id) {
     if (!chip) return { error: 'noask' };
     const r = await this.account.json('POST', YT + '/youtubei/v1/get_panel', { context: { client: client }, continuation: chip }, H);
     if (r.status !== 200 || !r.j) throw new Error('ask panel ' + r.status);
-    const text = askText(r.j);
-    return text ? { text: text } : { error: 'failed' };
+    const text = askText(r.j), moments = askMoments(r.j);
+    return text ? { text: text, moments: moments } : { error: 'failed' };
+};
+// the moments of an Ask answer, in time order: [{ms, text}] (≤ MOMENTS_MAX, ≤ 100 characters each)
+const MOMENTS_MAX = 30;
+function askMoments(j) {
+    return askBlocks(j).filter((b) => typeof b.ms === 'number').map((b) => ({ ms: b.ms, text: b.text.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim().slice(0, 100) }))
+        .filter((m) => m.text).sort((x, y) => x.ms - y.ms).slice(0, MOMENTS_MAX);
+}
+// `moments` {id} -> moments{id, items: [{ms, text}]} or moments{id, error: signin|noask|failed|offline|bad id}: the
+// moments of YouTube's Ask summary on the signed-in account (the app's chapters for a video that has none). Never the
+// user's Gemini key; kept with the summary (1 h), one ask per video at a time. Only counts are logged
+Daemon.prototype.moments = async function (id) {
+    if (!ID_RE.test(String(id))) return this.emit({ ev: 'moments', id: String(id), error: 'bad id' });
+    const key = id + '/' + (this.hl || '') + '/' + (this.gl || ''), c = this.summaryKept || (this.summaryKept = {});
+    const k = kept(c, key, SUMMARY_KEEP);
+    if (k && k.moments) return this.emit({ ev: 'moments', id: id, items: k.moments });
+    const busy = this.momentsBusy || (this.momentsBusy = {});
+    if (busy[key]) return undefined;   // its answer comes
+    busy[key] = true;
+    try {
+        const out = await this.askSummary(id);
+        if (!out || out.error) { this.log('moments: ' + (out ? out.error : 'signin')); return this.emit({ ev: 'moments', id: id, error: out ? out.error : 'signin' }); }
+        if (!kept(c, key, SUMMARY_KEEP)) keep(c, key, { text: out.text, from: 'youtube', moments: out.moments }, SUMMARY_KEEP);   // (a summary asked later is this one)
+        this.log('moments: ' + out.moments.length);
+        return this.emit({ ev: 'moments', id: id, items: out.moments });
+    } catch (e) {
+        this.log('moments: ' + String(e.message).slice(0, 80));
+        return this.emit({ ev: 'moments', id: id, error: e.noUid ? e.message : 'offline' });
+    } finally { delete busy[key]; }
 };
 // the user's own Gemini key (no account, or Ask not offered) -> {text} | {error: badkey|quota|failed} | undefined (the
 // key changed meanwhile: that answer is not for it)
@@ -2305,7 +2428,7 @@ Daemon.prototype.summary = async function (id) {
             if (out.error !== 'nokey') keep(c, key, { error: out.error, t: Date.now() - SUMMARY_KEEP + SUMMARY_FAIL_KEEP }, SUMMARY_KEEP);
             return this.emit({ ev: 'summary', id: id, error: out.error });
         }
-        keep(c, key, { text: out.text, from: from }, SUMMARY_KEEP);
+        keep(c, key, Object.assign({ text: out.text, from: from }, out.moments ? { moments: out.moments } : {}), SUMMARY_KEEP);
         return this.emit({ ev: 'summary', id: id, text: out.text, from: from });
     } catch (e) {
         this.log('summary: ' + String(e.message).replace(/AIza[0-9A-Za-z_-]+/g, '<key>'));
@@ -2353,7 +2476,8 @@ function askBlocks(j) {
             out.push(Object.assign({ text: text(at) }, ms >= 0 ? { ms: ms, ts: String(t.timestamp || '').slice(0, 10) } : {}));
         });
         if (v.videoResultsData) {
-            const vs = videoTiles(v.videoResultsData).map((x) => Object.assign({ id: x.id, title: String(x.title || '').slice(0, 200), channel: String(x.channel || '').slice(0, 100), duration_s: x.duration_s }, x.live ? { live: true } : {}));
+            const vs = videoTiles(v.videoResultsData).map((x) => Object.assign({ id: x.id, title: String(x.title || '').slice(0, 200), channel: String(x.channel || '').slice(0, 100), duration_s: x.duration_s,
+                meta: (Array.isArray(x.meta) ? x.meta : []).slice(0, 3).map((s) => String(s).slice(0, 40)) }, x.live ? { live: true } : {}));   // (meta: views, age; YouTube gives these no duration)
             const last = out[out.length - 1];
             if (last && last.videos) last.videos = last.videos.concat(vs.filter((x) => !last.videos.some((y) => y.id === x.id))).slice(0, 10);
             else if (vs.length) out.push({ videos: vs.slice(0, 10) });
@@ -2494,7 +2618,8 @@ Daemon.prototype.saved = function () {
 };
 Daemon.prototype.libraryItems = function () {
     return this.saved().map((m) => {
-        const ready = isReady(path.join(this.opts.cacheDir, m.id));
+        // (the one downloading: not ready until its fetcher is gone, which names it from its meta.json)
+        const ready = !(this.dl && this.dl.id === m.id) && isReady(path.join(this.opts.cacheDir, m.id));
         const o = { id: m.id, title: String(m.title || m.id), channel: String(m.channel || ''), duration_s: m.duration_s > 0 ? m.duration_s : null, ready: ready };
         if (m.auto) o.auto = true;
         if (!ready && m.failed) o.error = 'download failed';
@@ -2837,25 +2962,25 @@ Daemon.prototype.thumbData = async function (id) {
     if (data) return data;
     // at most 3 helpers at once: each is a Node 22 process, and a page asks for 20 thumbs
     const i = this.thumbN++ % this.thumbQ.length;
-    const p = this.thumbQ[i].then(() => this.thumbFetch(id));
+    const p = this.thumbQ[i].then(() => this.thumbFetch([id], 230400));
     this.thumbQ[i] = p.catch(() => {});
     data = await p;
     try { mkdirp(tdir); fs.chmodSync(tdir, 0o700); fs.writeFileSync(tf, data, { mode: 0o600 }); this.pruneThumbs(tdir); } catch (e) { this.log('thumb cache: ' + e.message); }
     return data;
 };
-// thumb.js <id> as the fetch uid: exactly 320x180 RGBA on stdout, exit 0; killed after 10 s
-Daemon.prototype.thumbFetch = function (id) {
+// thumb.js <args> as the fetch uid: exactly bytes of RGBA on stdout (a thumb: 320x180), exit 0; killed after 10 s
+Daemon.prototype.thumbFetch = function (args, bytes) {
     return new Promise((resolve, reject) => {
-        const child = this.spawnFetchUid(this.opts.thumbCmd, [id]);
+        const child = this.spawnFetchUid(this.opts.thumbCmd, args);
         const out = [], err = [];
         let size = 0;
         const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch (e) { /* gone */ } }, 10000);
-        child.stdout.on('data', (c) => { size += c.length; if (size <= 230400) out.push(c); });
+        child.stdout.on('data', (c) => { size += c.length; if (size <= bytes) out.push(c); });
         child.stderr.on('data', (c) => err.push(c));
         child.on('error', (e) => { clearTimeout(timer); reject(e); });
         child.on('close', (code, sig) => {
             clearTimeout(timer);
-            if (code === 0 && size === 230400) return resolve(Buffer.concat(out));
+            if (code === 0 && size === bytes) return resolve(Buffer.concat(out));
             return reject(new Error('thumb helper ' + (sig || 'exit ' + code) + ', ' + size + ' bytes: ' + Buffer.concat(err).toString('utf8', 0, 200).trim()));
         });
     });

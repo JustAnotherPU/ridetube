@@ -2855,7 +2855,8 @@ async function main() {
         yt.next = (h, b) => ({ status: 200, body: JSON.stringify(b.continuation ? webComments(b.continuation === 'TOK-1' ? many : []) : webNext('TOK-1')) });
         c.send({ cmd: 'comments', id: id });
         const e = await c.waitFor((x) => x.ev === 'comments');
-        assert.deepStrictEqual(e.items[0], { a: '@a', t: 'First\nline two', l: '1.2K', r: '', w: '2 days ago' }, 'trimmed, \\r dropped; when');
+        assert.deepStrictEqual(e.items[0], { a: '@a', t: 'First\nline two', l: '1.2K', r: '', w: '2 days ago', i: '', p: '' }, 'trimmed, \\r dropped; when');
+        assert.strictEqual(e.sort, 'top', 'no sort asked: the top ones');
         assert.strictEqual(e.count, '', 'no comments panel: no count');
         assert.strictEqual(e.items.length, 40, 'at most 40 (the empty one left out)');
         assert.strictEqual(e.items[1].t.length, 600, 'at most 600 characters');
@@ -2878,15 +2879,73 @@ async function main() {
         yt.next = () => ({ status: 200, body: JSON.stringify(webNext(null)) });
         c.clear();
         c.send({ cmd: 'comments', id: 'NoComments1' });
-        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'comments'), { ev: 'comments', id: 'NoComments1', items: [], count: '' }, 'comments turned off: none');
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'comments'), { ev: 'comments', id: 'NoComments1', sort: 'top', items: [], count: '' }, 'comments turned off: none');
         yt.next = () => Promise.reject(new Error('ENETUNREACH'));
         c.clear();
         c.send({ cmd: 'comments', id: 'Offline0001' });
-        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'comments'), { ev: 'comments', id: 'Offline0001', error: 'comments offline' });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'comments'), { ev: 'comments', id: 'Offline0001', sort: 'top', error: 'comments offline' });
         c.clear();
         c.send({ cmd: 'comments', id: 'bad' });
         assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'comments'), { ev: 'comments', id: 'bad', error: 'bad id' });
         yt.next = null;
+    });
+
+    await t('comments: newest first (the sort menu\'s second item), replies by comment id (kept), pictures from YouTube\'s image hosts only (64x64, kept on disk)', async () => {
+        const id = 'dQw4w9WgXcQ', AV = 'https://yt3.ggpht.com/ytc/AIdro_abc=s88-c-k-c0x00ffffff-no-rj';
+        c.clear(); yt.calls.length = 0; d.commentsKept = {}; logs.length = 0;
+        const ent = (a, cid, p, r) => ({ payload: { commentEntityPayload: { author: { displayName: a, avatarThumbnailUrl: p }, properties: { commentId: cid, content: { content: a + ' says' }, publishedTime: '1 h' }, toolbar: { replyCount: r } } } });
+        const thread = (cid, tok) => ({ commentThreadRenderer: { commentViewModel: { commentViewModel: { commentId: cid } }, replies: { commentRepliesRenderer: { contents: [{ continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: tok } } } }] } } } });
+        const page = (ents, threads) => Object.assign(webComments(ents), { onResponseReceivedEndpoints: [{ reloadContinuationItemsCommand: { continuationItems: [{ commentsHeaderRenderer: { sortMenu: { sortFilterSubMenuRenderer: { subMenuItems: [
+            { title: 'Top', serviceEndpoint: { continuationCommand: { token: 'S-TOP' } } }, { title: 'Newest', serviceEndpoint: { continuationCommand: { token: 'S-NEW' } } }] } } } }].concat(threads) } }] });
+        const pages = { 'TOK-1': page([ent('@top', 'UgxTOP00001', AV, '2'), ent('@evil', 'UgxEVIL0001', 'http://evil.example/x.jpg', '')], [thread('UgxTOP00001', 'R-1')]),
+            'S-NEW': page([ent('@new', 'UgxNEW00001', '', '')], []), 'R-1': webComments([ent('@re1', 'UgxTOP00001.r1', AV, ''), ent('@re2', 'UgxTOP00001.r2', '', '')]) };
+        yt.next = (h, b) => ({ status: 200, body: JSON.stringify(b.continuation ? pages[b.continuation] || webComments([]) : webNext('TOK-1')) });
+        c.send({ cmd: 'comments', id: id, sort: 'new' });
+        const e = await c.waitFor((x) => x.ev === 'comments');
+        assert.deepStrictEqual([e.sort, e.items.map((x) => x.a)], ['new', ['@new']], 'newest first');
+        assert.deepStrictEqual(ytCalls('/youtubei/v1/next').map((x) => x.body.continuation), [undefined, 'TOK-1', 'S-NEW'], 'the top ones, then the sort menu\'s second continuation');
+        c.clear();
+        c.send({ cmd: 'comments', id: id, sort: 'whatever' });
+        const top = await c.waitFor((x) => x.ev === 'comments');
+        assert.deepStrictEqual([top.sort, top.items.map((x) => [x.a, x.i, x.p, x.r])], ['top', [['@top', 'UgxTOP00001', AV, '2'], ['@evil', 'UgxEVIL0001', '', '']]], 'an unknown sort: top; a picture off YouTube\'s hosts dropped');
+        yt.calls.length = 0; c.clear();
+        c.send({ cmd: 'replies', id: id, c: 'UgxTOP00001' });
+        const r = await c.waitFor((x) => x.ev === 'replies');
+        assert.deepStrictEqual([r.c, r.items.map((x) => x.a)], ['UgxTOP00001', ['@re1', '@re2']]);
+        assert.deepStrictEqual(ytCalls('/youtubei/v1/next').map((x) => x.body.continuation), ['R-1'], 'the kept top comments\' continuation for it');
+        c.clear();
+        c.send({ cmd: 'replies', id: id, c: 'UgxTOP00001' });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'replies'), r, 'kept');
+        assert.strictEqual(ytCalls('/youtubei/v1/next').length, 1, 'not asked again');
+        d.commentsKept = {}; yt.calls.length = 0; c.clear();
+        c.send({ cmd: 'replies', id: id, c: 'UgxTOP00001' });
+        assert.deepStrictEqual((await c.waitFor((x) => x.ev === 'replies')).items.length, 2, 'the comments gone: asked again first');
+        assert.deepStrictEqual(ytCalls('/youtubei/v1/next').map((x) => x.body.continuation), [undefined, 'TOK-1', 'R-1']);
+        c.clear();
+        c.send({ cmd: 'replies', id: id, c: 'UgxEVIL0001' });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'replies'), { ev: 'replies', id: id, c: 'UgxEVIL0001', error: 'none' }, 'no replies continuation');
+        c.clear();
+        c.send({ cmd: 'replies', id: id, c: '../../etc' });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'replies'), { ev: 'replies', id: id, c: '../../etc', error: 'bad id' });
+        assert.ok(logs.some((m) => m === 'replies: 2') && !logs.some((m) => /@re1|says/.test(m)), logs.join('|'));
+        // pictures: thumb.js --avatar (stubbed), kept in avatars/; never another host
+        const asked = [], tf = d.thumbFetch;
+        d.thumbFetch = (args, bytes) => { asked.push(args); return Promise.resolve(Buffer.alloc(bytes, 9)); };
+        c.clear();
+        c.send({ cmd: 'avatar', u: AV });
+        const a = await c.waitFor((x) => x.ev === 'avatar');
+        assert.deepStrictEqual([a.u, a.w, a.h, Buffer.from(a.rgba, 'base64').length, asked], [AV, 64, 64, 16384, [['--avatar', AV]]]);
+        c.clear();
+        c.send({ cmd: 'avatar', u: AV });
+        await c.waitFor((x) => x.ev === 'avatar');
+        assert.strictEqual(asked.length, 1, 'kept on disk');
+        for (const u of ['http://yt3.ggpht.com/x', 'https://evil.example/x', 'https://yt3.ggpht.com.evil.example/x', 'https://yt3.ggpht.com/a b', 7]) {
+            c.clear();
+            c.send({ cmd: 'avatar', u: u });
+            assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'error'), { ev: 'error', cmd: 'avatar', msg: 'bad avatar' }, String(u));
+        }
+        assert.strictEqual(asked.length, 1, 'never fetched');
+        d.thumbFetch = tf; yt.next = null; d.commentsKept = {};
     });
 
     await t('summary: none without a key; the user\'s key (0600 file, header only) -> Gemini on the video\'s link in hello\'s language; plain text, kept 1 h; quota, bad key; Remove key; never the key or the text in the log', async () => {
@@ -3021,8 +3080,34 @@ async function main() {
         assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'summary' && !x.error), { ev: 'summary', id: id, text: 'From the key.', from: 'gemini' });
         const all = logs.join('\n');
         assert.ok(/summary: youtube 44 chars/.test(all) && /summary: youtube noask/.test(all) && all.indexOf('1987') < 0 && all.indexOf('ASK-ACCESS') < 0, all);
+        // moments: the same Ask, its moments in time order (the app's chapters); never the key; kept with the summary
+        chips = [chip('0597', 'Résume la vidéo', 'C-SUM')]; d.summaryKept = {}; yt.calls.length = 0; logs.length = 0;
+        const at = (t, ts, ms) => ({ insertItemSectionContent: { contents: [{ youChatItemViewModel: { videoMomentsData: { videoMoments: [{ transcriptSegmentViewModel: { attributedText: { content: t }, timestamp: ts,
+            rendererContext: { commandContext: { onTap: { innertubeCommand: { seekToVideoTimestampCommand: { offsetFromVideoStartMilliseconds: ms } } } } } } }] } } }] } });
+        yt.panel = () => ({ status: 200, body: JSON.stringify({ onResponseReceivedCommand: { listMutationCommand: { operations: { operations: [at('Later **on**', '2:00', 120000), at('First', '0:32', 32000), seg('No time', '')] } } } }) });
+        c.clear();
+        c.send({ cmd: 'moments', id: id });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'moments'), { ev: 'moments', id: id, items: [{ ms: 32000, text: 'First' }, { ms: 120000, text: 'Later on' }] });
+        assert.ok(!yt.calls.some((x) => /generativelanguage/.test(x.url)), 'a key is there, never used for moments');
+        yt.calls.length = 0; c.clear();
+        c.send({ cmd: 'summary', id: id });
+        assert.strictEqual((await c.waitFor((x) => x.ev === 'summary')).from, 'youtube', 'the moments\' ask is the summary');
+        c.send({ cmd: 'moments', id: id });
+        await c.waitFor((x) => x.ev === 'moments');
+        assert.strictEqual(yt.calls.length, 0, 'both kept');
+        chips = []; d.summaryKept = {}; c.clear();
+        c.send({ cmd: 'moments', id: id });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'moments'), { ev: 'moments', id: id, error: 'noask' });
+        c.clear();
+        c.send({ cmd: 'moments', id: 'bad' });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'moments'), { ev: 'moments', id: 'bad', error: 'bad id' });
+        assert.ok(/moments: 2/.test(logs.join('\n')) && logs.join('\n').indexOf('First') < 0, logs.join('|'));
         d.setGeminiKey(null); yt.gemini = null; yt.panel = null; yt.next = null; d.summaryKept = {};
-        if (was) fs.writeFileSync(af, was, { mode: 0o600 }); else fs.unlinkSync(af);
+        fs.unlinkSync(af);
+        c.clear();
+        c.send({ cmd: 'moments', id: 'dQw4w9WgXc2' });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'moments'), { ev: 'moments', id: 'dQw4w9WgXc2', error: 'signin' }, 'signed out');
+        if (was) fs.writeFileSync(af, was, { mode: 0o600 });
         c.send({ cmd: 'hello', app: '0.4.0' });
         await waitUntil(() => d.hl === null);
     });
@@ -3438,7 +3523,7 @@ async function main() {
         // thumbs: a symlinked thumb.rgba and an odd size are missing (the helper is asked instead)
         const asked = [], evs = [], x = wds[0];
         x.opts.cacheDir = lc;
-        x.thumbFetch = (id) => { asked.push(id); return Promise.reject(new Error('offline')); };
+        x.thumbFetch = (args) => { asked.push(args[0]); return Promise.reject(new Error('offline')); };
         x.emit = (o) => evs.push(o);
         fs.symlinkSync(path.join(away, 'thumb.rgba'), path.join(sym, 'thumb.rgba'));
         fs.writeFileSync(path.join(big, 'thumb.rgba'), Buffer.alloc(1234, 1));

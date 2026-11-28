@@ -270,5 +270,9 @@
   "Ask": "질문하기",
   "{count} replies": "답글 {count}개",
   "Summarize the video": "동영상 요약",
+  "Top": "인기",
+  "Newest": "최신",
+  "Loading replies...": "답글 불러오는 중...",
+  "The replies could not be loaded - tap to try again": "답글을 불러올 수 없습니다 - 탭하여 다시 시도",
   "Gemini could not answer - ask again": "Gemini가 답하지 못했습니다 - 다시 질문하세요"
 }

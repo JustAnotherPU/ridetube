@@ -269,5 +269,9 @@
   "Ask": "Perguntar",
   "{count} replies": "{count} respostas",
   "Summarize the video": "Resumir o vídeo",
+  "Top": "Principais",
+  "Newest": "Recentes",
+  "Loading replies...": "A carregar as respostas...",
+  "The replies could not be loaded - tap to try again": "Não foi possível carregar as respostas - toque para tentar de novo",
   "Gemini could not answer - ask again": "O Gemini não conseguiu responder - pergunte de novo"
 }

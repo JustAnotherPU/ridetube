@@ -269,5 +269,9 @@
   "Ask": "Спросить",
   "{count} replies": "Ответов: {count}",
   "Summarize the video": "Кратко о видео",
+  "Top": "Популярные",
+  "Newest": "Новые",
+  "Loading replies...": "Загрузка ответов...",
+  "The replies could not be loaded - tap to try again": "Не удалось загрузить ответы - нажмите, чтобы повторить",
   "Gemini could not answer - ask again": "Gemini не смог ответить - спросите ещё раз"
 }

@@ -5,12 +5,15 @@
 Comments and Gemini's Ask in the player, laid out as in YouTube's TV apps.
 
 - Two new buttons in the player's top bar, Comments and Ask. Each opens its own pane on the right of the screen; press the button again to close it. The video gets narrower and stays playing. Turn the knob on the pane or drag it with a finger to scroll.
-- Comments shows the video's comment count and its top 40 comments, one card each: the author, how long ago, the text, likes and replies.
-- Ask is YouTube's own Gemini, the Ask button of YouTube's TV apps, on the YouTube account RideTube is signed in to, with nothing to set up. It shows YouTube's suggested questions for the video (Summarize the video, Recommend related content, questions about this video), in the app's language. Tap one: the answer comes under it with follow-up questions. A moment of the video in an answer has its time in pink: tap it to go there. A suggested video plays when tapped. There is no voice or typed question.
+- Comments shows the video's comment count and its top 40 comments, one card each: the author's profile picture, their name, how long ago, the text, likes and replies. Two pills at the top switch between Top and Newest.
+- Tap a comment that has replies (the blue "replies" line) to read its first 20 replies under it. Tap it again to close them.
+- Ask is YouTube's own Gemini, the Ask button of YouTube's TV apps, on the YouTube account RideTube is signed in to, with nothing to set up. It shows YouTube's suggested questions for the video (Summarize the video, Recommend related content, questions about this video), in the app's language. Tap one: the answer comes under it with follow-up questions. A moment of the video in an answer has its time in pink: tap it to go there. A suggested video shows as a card with its thumbnail, channel, views and age, and plays when tapped. YouTube sends no duration for these. There is no voice or typed question.
+- A video with no chapters of its own gets Ask's moments as chapters, when RideTube is signed in. After 30 seconds of playback the service asks YouTube once for the summary's moments. They show as marks on the progress bar, and the one playing shows beside the time, like real chapters. It is free and never uses your own Gemini key.
 - Without an account, or where YouTube does not offer Ask, your own Gemini API key can summarize the video instead (free at aistudio.google.com/apikey): turn on the Phone remote, open its page on your phone and paste the key into the box. The car keeps it (only the service can read it) and sends it to Google only. Nothing is asked until you tap Summarize the video. Remove key in the pane deletes it from the car.
 - The pane only shows while the picture shows. In podcast mode (driving) it is hidden.
 - With the pane open, Repeat is only in the menu, to leave room for the other controls.
 - Needs service 0.5.9. With an older service the buttons don't show.
+- Fixed in the service: the Library could show a download as ready a moment before it finished, still under the title it had when you asked for it.
 
 ## App 0.6.7 and service 0.5.8
 

@@ -1740,7 +1740,20 @@ mgu.run({
             cv.circle(kx, 50, 26, kf ? '#ffffff' : C.ph);
             xGlyph(cv, kx, 50, 11, kf ? '#0f0f0f' : '#ffffff');
             tg(kx - 32, 18, 64, 64, run(() => togglePane(paneMode)), 'ov:pclose', 32);
-            const y0 = 100, y1 = SH - (ask ? 70 : 16);
+            let y0 = 100;
+            const y1 = SH - (ask ? 70 : 16);
+            if (!ask) {   // the comments' order, YouTube's two pills (the one shown filled)
+                let px = x0 + 24;
+                [['top', 'Top'], ['new', 'Newest']].forEach(([k, label]) => {
+                    const t = translate(label), tw = cv.textWidth(t, 22, LIT) + 40, on = model.csort === k;
+                    if (focusKey === 'ov:sort:' + k) cv.strokeRoundRect(px - 5, 99, tw + 10, 54, 27, 3, '#ffffff');
+                    cv.roundRect(px, 104, tw, 44, 22, on ? '#f1f1f1' : '#3f3f3f');
+                    cv.text(t, px + tw / 2, 134, 22, on ? '#0f0f0f' : '#ffffff', { literal: true, align: 'center' });
+                    tg(px - 5, 99, tw + 10, 54, run(() => { if (model.sortComments(k)) paneTop = 0; }), 'ov:sort:' + k, 27);   // (the new list from its top)
+                    px += tw + 14;
+                });
+                y0 = 166;
+            }
             if (ask) {   // "Ask Gemini", in YouTube's words (the account's language)
                 const f = a && a.foot.length ? a.foot : ['', 'Gemini'], t0 = f.length > 1 ? f[0] : '', t1 = f[f.length - 1];
                 const w0 = t0 ? cv.textWidth(t0, 22, LIT) : 0, tot = w0 + 32 + cv.textWidth(t1, 22, LITB), fx = x0 + Math.round((w - tot) / 2), fy = SH - 26;
@@ -1763,14 +1776,21 @@ mgu.run({
             vis.forEach(([l, y]) => {
                 const g = l.g;
                 if (!g) return;
-                if (g.f !== paneFrame) { g.f = paneFrame; g.ya = y; gs.push(g); }
-                g.yb = y + l.h;
-            });
-            gs.forEach((g) => {
-                if (g.card) cv.roundRect(x0 + 16, g.ya, w - 40, g.yb - g.ya, 16, C.ph);
-                if (g.key && !g.chip && focusKey === g.key) cv.strokeRoundRect(x0 + 12, g.ya - 2, w - 32, g.yb - g.ya + 4, 18, 3, '#ffffff');
+                if (g.f !== paneFrame) { g.f = paneFrame; g.ya = y; g.vn = 0; gs.push(g); }
+                g.yb = y + l.h; g.vn++;
             });
             const X = x0 + 24;
+            gs.forEach((g) => {
+                const gi = g.ind || 0;   // (a reply: indented under its comment)
+                if (g.card) cv.roundRect(x0 + 16 + gi, g.ya, w - 40 - gi, g.yb - g.ya, 16, gi ? '#1e1e1e' : C.ph);
+                if (g.key && !g.chip && focusKey === g.key) cv.strokeRoundRect(x0 + 12 + gi, g.ya - 2, w - 32 - gi, g.yb - g.ya + 4, 18, 3, '#ffffff');
+                if (g.thumb && g.vn === g.n) {   // a video card's picture, once the whole card shows (a picture is never cut)
+                    const th = model.thumbs[g.thumb];
+                    if (!th) model.wantThumb(g.thumb);
+                    const pid = th && cv.place ? slot(g.thumb, th) : null;
+                    if (pid) cv.picture(pid, X + 4, g.ya + 12, 144, 81, 10); else cv.roundRect(X + 4, g.ya + 12, 144, 81, 10, '#3f3f3f');
+                }
+            });
             vis.forEach(([l, y]) => {
                 if (l.pill) {   // a suggested question (outlined, white while the controller is on it), the one asked (filled), Remove key
                     const f = l.g && focusKey === l.g.key, tw = Math.max(cv.textWidth(l.t, 22, LIT), l.t2 ? cv.textWidth(l.t2, 22, LIT) : 0) + 44, px = x0 + w - 36 - tw, py = y + 6, ph = l.h - 12;
@@ -1781,13 +1801,20 @@ mgu.run({
                     if (l.t2) { cv.text(l.t, px + tw / 2, py + 33, 22, tc, tl); cv.text(l.t2, px + tw / 2, py + 63, 22, tc, tl); } else cv.text(l.t, px + tw / 2, py + ph / 2 + 8, 22, tc, tl);
                     return;
                 }
-                if (l.av) {   // a comment's author: a round initial
-                    cv.circle(X + 34, y + 20, 17, l.avc);
-                    cv.text(l.av, X + 34, y + 28, 20, '#ffffff', { literal: true, font: 'bold', align: 'center' });
+                if (l.av) {   // a comment's author: their picture, else a round initial (while it comes, or with none)
+                    const cx = X + l.avx, th = l.avp ? model.avatars[l.avp] : null;
+                    if (l.avp && !th) model.wantAvatar(l.avp);
+                    const pid = th && cv.place ? slot('av:' + l.avp, th) : null;
+                    if (pid) cv.picture(pid, cx - 17, y + 3, 34, 34, 17);
+                    else {
+                        cv.circle(cx, y + 20, 17, l.avc);
+                        cv.text(l.av, cx, y + 28, 20, '#ffffff', { literal: true, font: 'bold', align: 'center' });
+                    }
                 }
                 if (l.info) { cv.strokeRoundRect(X, y + 7, 22, 22, 11, 2, C.dim); cv.text('i', X + 11, y + 25, 16, C.dim, { literal: true, font: 'bold', align: 'center' }); }
                 if (l.ts) cv.text(l.ts, X, y + l.size + 4, l.size, C.red, LITB);
                 if (l.t) cv.text(l.t, X + (l.ind || 0), y + l.size + 4, l.size, l.c, l.b ? LITB : LIT);
+                if (l.rep) cv.text(l.rep, X + (l.ind || 0) + (l.t ? cv.textWidth(l.t, l.size, LIT) + 24 : 0), y + l.size + 4, l.size, '#3ea6ff', LITB);   // (a tap opens them)
             });
             if (last > 0) {   // where it is: a thin bar on the right
                 const th = y1 - y0, kh = Math.max(40, th * (lines.length - last) / lines.length);
@@ -1821,7 +1848,7 @@ mgu.run({
             const a = ask && model.ask && model.ask.id === id ? model.ask : null;
             const key = JSON.stringify([paneMode, id, maxW, model.gemini, signedIn, !!keyArmed, ask
                 ? [a && [a.loading, a.error, a.note, a.chips, a.turns.map((t) => [t.q, t.loading, t.error, t.blocks.length])], sm && [sm.loading, sm.error, sm.text.length]]
-                : cm && [cm.loading, cm.error, cm.items.length]]);
+                : cm && [cm.loading, cm.error, cm.items.length, model.csort, model.replies && [model.replies.c, model.replies.loading, model.replies.error, model.replies.items.length]]]);
             if (paneMemo.k === key) return paneMemo.lines;
             const out = [];
             let anchor = -1, gid = 0;   // gid: each group's own number in its key (a moment or a video can come twice)
@@ -1849,13 +1876,16 @@ mgu.run({
             const asked = (q) => { gap(6); anchor = out.length; pill(q, null, 'fill'); };
             const answer = (bs) => bs.forEach((b) => {
                 if (b.videos) {   // suggested videos: a card each, a tap plays it
-                    return b.videos.forEach((v) => {
-                        const g = { card: true, tap: () => play(v.id, v), key: 'ov:vid:' + gid++ + ':' + v.id };   // (no list: the queue stays the one it came from)
-                        out.push({ t: '', h: 10, g });
-                        paragraph(cv, v.title || v.id, 22, maxW - 32).slice(0, 2).forEach((t) => out.push({ t: fit(cv, t, 22, maxW - 32, LIT), size: 22, c: '#ffffff', b: true, ind: 16, h: 30, g }));
-                        const sub = [v.channel, v.duration_s ? clock(v.duration_s * 1000) : ''].filter(Boolean).join('  ·  ');
-                        if (sub) out.push({ t: fit(cv, sub, 20, maxW - 32, LIT), size: 20, c: C.dim, ind: 16, h: 30, g });
-                        out.push({ t: '', h: 10, g }); gap(10);
+                    return b.videos.forEach((v) => {   // its picture on the left (drawPane), title, channel, views and age
+                        const g = { card: true, tap: () => play(v.id, v), key: 'ov:vid:' + gid++ + ':' + v.id, thumb: v.id };   // (no list: the queue stays the one it came from)
+                        const TX = 160, tw = maxW - TX - 8, ls = [{ t: '', h: 12, g }];
+                        paragraph(cv, v.title || v.id, 22, tw).slice(0, 2).forEach((t) => ls.push({ t: fit(cv, t, 22, tw, LIT), size: 22, c: '#ffffff', b: true, ind: TX, h: 30, g }));
+                        const meta = [(Array.isArray(v.meta) ? v.meta : []).filter((s) => typeof s === 'string' && s).join(' • '), v.duration_s ? clock(v.duration_s * 1000) : ''].filter(Boolean).join('  ·  ');
+                        [v.channel, meta].forEach((s) => { if (s) ls.push({ t: fit(cv, s, 20, tw, LIT), size: 20, c: C.dim, ind: TX, h: 28, g }); });
+                        const hh = ls.reduce((n, l) => n + l.h, 0);
+                        ls.push({ t: '', h: Math.max(12, 105 - hh), g });   // (the picture's 81 px and its margins)
+                        g.n = ls.length;
+                        out.push(...ls); gap(10);
                     });
                 }
                 if (typeof b.ms !== 'number') return text(b.text), gap(8);
@@ -1905,20 +1935,29 @@ mgu.run({
             } else if (!cm || cm.loading) say('Loading comments...');
             else if (cm.error) say('The comments could not be loaded - tap to try again');
             else if (!cm.items.length) say('No comments');
-            else cm.items.forEach((x) => {   // a card each: the author's initial, name and when, the text, likes and replies
-                const g = { card: true }, IN = 16, name = x.a.replace(/^@/, '');
+            else cm.items.forEach((x, n) => {   // a card each; a tap on one with replies opens them under it (again: closes them)
+                const rs = model.replies, open = !!x.i && !!rs && rs.id === id && rs.c === x.i;
+                if (open) anchor = out.length;   // (opened: it goes to the top, its replies under it in view)
+                card(x, 'ov:cm:' + n, 0, x.i && x.r && x.r !== '0' ? () => model.openReplies(x.i) : null);
+                if (!open) return;
+                if (rs.loading || rs.error) { para(translate(rs.loading ? 'Loading replies...' : 'The replies could not be loaded - tap to try again'), 22, C.dim, { ind: 56 }); gap(12); }
+                else rs.items.forEach((y, k) => card(y, 'ov:rp:' + n + ':' + k, 40, () => model.openReplies(x.i)));
+            });
+            // a comment (or a reply, ind px in): the author's picture or initial, name and when, the text, likes (replies)
+            function card(x, key, ind, tap) {
+                const g = { card: true, key, ind, tap }, IN = 16 + ind, name = x.a.replace(/^@/, '');
                 let hue = 0;
                 for (const ch of name) hue = (hue * 31 + ch.charCodeAt(0)) >>> 0;
                 const ini = (Array.from(name).find((ch) => /[0-9]/.test(ch) || ch.toLowerCase() !== ch.toUpperCase()) || name.charAt(0) || '?').toUpperCase();   // (Node 8: no \p{L})
                 out.push({ t: '', h: 12, g });
-                out.push({ t: fit(cv, x.a + (x.w ? '  ·  ' + x.w : ''), 20, maxW - IN - 64, LIT), size: 20, c: C.dim, b: true, ind: IN + 46, h: 40, g, av: ini, avc: HUES[hue % HUES.length] });
+                out.push({ t: fit(cv, x.a + (x.w ? '  ·  ' + x.w : ''), 20, maxW - IN - 64, LIT), size: 20, c: C.dim, b: true, ind: IN + 46, h: 40, g, av: ini, avc: HUES[hue % HUES.length], avx: IN + 18, avp: x.p || '' });
                 const ls = [];
-                x.t.split('\n').forEach((p) => { if (p.trim()) paragraph(cv, p, 22, maxW - 2 * IN).forEach((t) => ls.push(t)); });
-                ls.slice(0, 8).forEach((t, i) => out.push({ t: fit(cv, i === 7 && ls.length > 8 ? t + ' …' : t, 22, maxW - 2 * IN, LIT), size: 22, c: '#ffffff', ind: IN, h: 31, g }));
-                const meta = [x.l && x.l !== '0' ? message('{count} likes', { count: x.l }) : '', x.r && x.r !== '0' ? message('{count} replies', { count: x.r }) : ''].filter(Boolean).join('  ·  ');
-                if (meta) out.push({ t: fit(cv, meta, 20, maxW - 2 * IN, LIT), size: 20, c: C.dim, ind: IN, h: 36, g });
+                x.t.split('\n').forEach((p) => { if (p.trim()) paragraph(cv, p, 22, maxW - IN - 16).forEach((t) => ls.push(t)); });
+                ls.slice(0, 8).forEach((t, i) => out.push({ t: fit(cv, i === 7 && ls.length > 8 ? t + ' …' : t, 22, maxW - IN - 16, LIT), size: 22, c: '#ffffff', ind: IN, h: 31, g }));
+                const likes = x.l && x.l !== '0' ? message('{count} likes', { count: x.l }) : '', reps = !ind && x.r && x.r !== '0' ? message('{count} replies', { count: x.r }) : '';
+                if (likes || reps) out.push({ t: likes, rep: reps, size: 20, c: C.dim, ind: IN, h: 36, g });
                 out.push({ t: '', h: 10, g }); gap(12);
-            });
+            }
             paneMemo = { k: key, lines: out, anchor };
             return out;
         }
@@ -1943,7 +1982,7 @@ mgu.run({
             if (!focusKey || !cv.own || !ctx.focus) return;
             const ks = cv.targets.map((x) => x.key), ask = fresh && /^(risk|logs|clock)$/.test(mode) && ks.indexOf(SAFE[mode]) >= 0;
             if (!ks.length || (ks.indexOf(focusKey) >= 0 && !ask)) return;
-            const k = [/^ov:(chip|seek|vid|t):|^ov:pkey$/.test(focusKey) && 'ov:pane', SAFE[mode], backKey[mode]].find((x) => x && ks.indexOf(x) >= 0)
+            const k = [/^ov:(chip|seek|vid|t|cm|rp):|^ov:pkey$/.test(focusKey) && 'ov:pane', SAFE[mode], backKey[mode]].find((x) => x && ks.indexOf(x) >= 0)
                 || ks.find((x) => !/^rail:|:[<>]$|^risk:ok$|^logs:send$/.test(x)) || (ks.indexOf('rail:' + railSel()) >= 0 ? 'rail:' + railSel() : ks[0]);
             focusKey = k;
             setImmediate(() => ctx.focus(k));

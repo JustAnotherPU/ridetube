@@ -1000,11 +1000,41 @@ async function appFrames() {
         at(/^ov:notes$/).run();
         const drawnUntil = async (fn, what) => { for (let k = 0; k < 20 && !fn(); k++) { await sleep(100); await hu.loopFn(); } assert.ok(fn(), what); };
         await drawnUntil(() => d.cmds('comments').length, 'comments asked');
-        assert.deepStrictEqual(d.cmds('comments').slice(-1)[0], { cmd: 'comments', id: 'ZYXWVUTSRQP' });
-        d.send({ ev: 'comments', id: 'ZYXWVUTSRQP', count: '2,4 k', items: Array.from({ length: 12 }, (_, i) => ({ a: '@viewer' + i, t: 'Comment number ' + i + ' says something long enough to wrap onto a second line of the pane, maybe a third one too', l: i ? String(i) : '', r: i === 1 ? '2' : '', w: 'il y a 1 jour' })) });
+        assert.deepStrictEqual(d.cmds('comments').slice(-1)[0], { cmd: 'comments', id: 'ZYXWVUTSRQP', sort: 'top' });
+        const AVU = 'https://yt3.ggpht.com/ytc/kim=s88-c-k-c0x00ffffff-no-rj';
+        const cms = (who) => Array.from({ length: 12 }, (_, i) => Object.assign({ a: i === 1 ? '@Kim' : '@' + who + i, t: 'Comment number ' + i + ' says something long enough to wrap onto a second line of the pane, maybe a third one too', l: i ? String(i) : '', r: i === 1 ? '2' : '', w: 'il y a 1 jour' },
+            i === 1 ? { i: 'UgxKIM00001', p: AVU } : {}));
+        d.send({ ev: 'comments', id: 'ZYXWVUTSRQP', sort: 'top', count: '2,4 k', items: cms('viewer') });
         await sleep(100); await drawn();
-        assert.ok(texts.indexOf('Comments  2,4 k') >= 0 && texts.indexOf('@viewer0  ·  il y a 1 jour') >= 0 && texts.indexOf('1 likes  ·  2 replies') >= 0 && texts.indexOf('V') >= 0, 'the comment cards: ' + texts.join('|'));
+        assert.ok(texts.indexOf('Comments  2,4 k') >= 0 && texts.indexOf('@viewer0  ·  il y a 1 jour') >= 0 && texts.indexOf('1 likes') >= 0 && texts.indexOf('2 replies') >= 0 && texts.indexOf('V') >= 0 && texts.indexOf('K') >= 0, 'the comment cards: ' + texts.join('|'));
         assert.ok(texts.indexOf('@viewer11  ·  il y a 1 jour') < 0, 'the pane shows what fits');
+        assert.ok(at(/^ov:sort:top$/) && at(/^ov:sort:new$/) && texts.indexOf('Top') >= 0 && texts.indexOf('Newest') >= 0, 'the two orders: ' + disp.pageTargets.map((x) => x.key));
+        // the author's picture: asked for the card drawn, it replaces the initial
+        await drawnUntil(() => d.cmds('avatar').length, 'its picture asked');
+        assert.deepStrictEqual(d.cmds('avatar'), [{ cmd: 'avatar', u: AVU }], 'only the comment that has one');
+        d.send({ ev: 'avatar', u: AVU, w: 64, h: 64, rgba: Buffer.alloc(64 * 64 * 4, 200).toString('base64') });
+        await sleep(300); await drawn();
+        assert.ok(texts.indexOf('K') < 0 && texts.indexOf('V') >= 0, 'the picture, no initial: ' + texts.join('|'));
+        // replies: a tap on a card that has some opens them under it, again closes them; a card with none does nothing
+        at(/^ov:cm:0$/).run(); await sleep(50); await hu.loopFn();
+        assert.strictEqual(d.cmds('replies').length, 0, 'no replies: nothing asked');
+        at(/^ov:cm:1$/).run();
+        await until(() => d.cmds('replies').length, 2000, 'its replies asked');
+        assert.deepStrictEqual(d.cmds('replies')[0], { cmd: 'replies', id: 'ZYXWVUTSRQP', c: 'UgxKIM00001', sort: 'top' });
+        await sleep(300); await drawn();
+        assert.ok(texts.indexOf('Loading replies...') >= 0, texts.join('|'));
+        d.send({ ev: 'replies', id: 'ZYXWVUTSRQP', c: 'UgxKIM00001', items: [{ a: '@answer', t: 'A reply', l: '', r: '', w: '1 h' }] });
+        await sleep(300); await drawn();
+        assert.ok(texts.indexOf('@answer  ·  1 h') >= 0 && texts.indexOf('A reply') >= 0 && at(/^ov:rp:1:0$/), 'the reply under it: ' + texts.join('|'));
+        at(/^ov:cm:1$/).run(); await sleep(300); await drawn();
+        assert.ok(texts.indexOf('A reply') < 0, 'tapped again: closed');
+        // newest first: asked again in that order; the other order's late answer is not shown
+        at(/^ov:sort:new$/).run();
+        await until(() => d.cmds('comments').some((x) => x.sort === 'new'), 2000, 'Newest: asked');
+        d.send({ ev: 'comments', id: 'ZYXWVUTSRQP', sort: 'top', count: '2,4 k', items: [{ a: '@late', t: 'late', l: '', r: '', w: '' }] });
+        d.send({ ev: 'comments', id: 'ZYXWVUTSRQP', sort: 'new', count: '2,4 k', items: cms('recent') });
+        await sleep(300); await drawn();
+        assert.ok(texts.indexOf('@recent0  ·  il y a 1 jour') >= 0 && texts.indexOf('late') < 0, 'the newest: ' + texts.join('|'));
         assert.strictEqual(d.cmds('summary').length + d.cmds('ask').length, 0, 'Comments: no Gemini asked');
         assert.ok(!at(/^ov:repeat$/) && at(/^ov:pane$/) && at(/^ov:pclose$/) && !at(/^ov:tab:/), 'the pane\'s keys, no tabs, no Repeat beside it: ' + disp.pageTargets.map((x) => x.key));
         const v = frame().vrect;
@@ -1013,8 +1043,15 @@ async function appFrames() {
         assert.ok(at(/^ov:dl$/) && px('ov:back')[1] + 200 <= px('ov:ask')[0], 'the top bar beside the pane: Back, room for the title, then Ask: ' + px('ov:back') + ' ' + px('ov:ask'));
         ['ov:close', 'ov:rw', 'ov:play', 'ov:ff', 'ov:q', 'ov:zoom', 'ov:ask', 'ov:notes'].forEach((k) => assert.ok(px(k)[1] <= pane.x, k + ' left of the pane'));
         [['ov:close', 'ov:rw'], ['ov:rw', 'ov:play'], ['ov:play', 'ov:ff'], ['ov:ff', 'ov:q'], ['ov:q', 'ov:zoom'], ['ov:ask', 'ov:notes']].forEach(([a1, b1]) => assert.ok(px(a1)[1] <= px(b1)[0], a1 + ' clear of ' + b1));
-        pane.turn(3); await sleep(50); await drawn();
-        assert.ok(texts.indexOf('@viewer0  ·  il y a 1 jour') < 0 && texts.some((x) => /^@viewer[1-9]/.test(x)), 'the knob scrolls it: ' + texts.join('|'));
+        // the knob: card after card, the ones below scrolled into view
+        const turn = (n) => { const L = disp.ccuLast; disp._ccu({ frontRotaryEncoderOperation: ((L ? L.k : 0) + n) & 0xffff, frontRotaryEncoderPushButton: 0, frontRotaryEncoderDeflection: 0 }); };
+        assert.ok(!(pane || {}).turn, 'the pane leaves the knob to its cards');
+        disp.focusKey = 'tgt:ov:pclose';
+        const cwalk = [];
+        for (let k = 0; k < 12 && disp.focusKey !== 'tgt:ov:cm:5'; k++) { turn(1); cwalk.push(disp.focusKey); await sleep(30); await hu.loopFn(); }
+        assert.deepStrictEqual(cwalk, ['tgt:ov:sort:top', 'tgt:ov:sort:new'].concat([0, 1, 2, 3, 4, 5].map((k) => 'tgt:ov:cm:' + k)), 'the orders, then every card');
+        await sleep(300); await drawn();
+        assert.ok(texts.indexOf('@recent0  ·  il y a 1 jour') < 0 && texts.indexOf('@recent5  ·  il y a 1 jour') >= 0, 'the knob scrolls it: ' + texts.join('|'));
         for (let k = 0; k < 5; k++) { speedH({ speedVehicleCentreOfGravity: 0 }); await sleep(900); }   // (the speed signal stays fresh: parked)
         await drawn();
         assert.ok(at(/^ov:pane$/), 'the pane stays past the overlay\'s 4 s');
@@ -1082,7 +1119,9 @@ async function appFrames() {
         assert.ok(texts.indexOf('Résume la vidéo') >= 0 && texts.indexOf('Gemini is watching the video...') >= 0 && !at(/^ov:chip:/), 'asked, waiting: ' + texts.join('|'));
         d.send({ ev: 'ask_answer', id: 'SIGNEDIN001', i: 0, blocks: [{ text: 'Intro.' }, { text: 'Point one', ts: '0:42', ms: 42000 }, { videos: [{ id: 'RELATEDVID1', title: 'Related video', channel: 'Chan', duration_s: 65 }] }], chips: ['Follow up?'] });
         await sleep(300); await drawn();
-        assert.ok(['Intro.', '0:42', 'Point one', 'Related video', 'Chan  ·  1:05', 'Follow up?'].every((t) => texts.indexOf(t) >= 0), 'the answer: ' + texts.join('|'));
+        assert.ok(['Intro.', '0:42', 'Point one', 'Related video', 'Chan', '1:05', 'Follow up?'].every((t) => texts.indexOf(t) >= 0), 'the answer: ' + texts.join('|'));
+        await drawnUntil(() => d.cmds('thumb').some((x) => x.id === 'RELATEDVID1'), 'the video card\'s picture asked');
+        d.send({ ev: 'ask_answer', id: 'SIGNEDIN001', error: 'busy' });   // (no turn waiting: ignored)
         at(/^ov:seek:\d+:42000$/).run();
         await until(() => d.cmds('seek').some((x) => x.ms === 42000), 2000, 'a moment tapped: there');
         at(/^ov:chip:0$/).run();
@@ -1101,7 +1140,6 @@ async function appFrames() {
         await drawnUntil(() => d.cmds('ask').some((x) => x.id === 'RELATEDVID1'), 'the new video\'s questions (free: YouTube\'s)');
         // the controller alone: a question pressed keeps it on the pane (never Play); turning walks every moment, the
         // ones below scrolled into view, to the follow-up question at the end
-        const turn = (n) => { const L = disp.ccuLast; disp._ccu({ frontRotaryEncoderOperation: ((L ? L.k : 0) + n) & 0xffff, frontRotaryEncoderPushButton: 0, frontRotaryEncoderDeflection: 0 }); };
         d.send({ ev: 'ask', id: 'RELATEDVID1', title: 'T', note: '', foot: ['Ask ', 'Gemini'], chips: ['A?'] });
         await sleep(300); await hu.loopFn();
         disp.onPageFocus('ov:chip:0'); disp.focusKey = 'tgt:ov:chip:0';
@@ -1129,6 +1167,24 @@ async function appFrames() {
         assert.ok(texts.join(' ').indexOf('YouTube does not offer a summary for this video') >= 0 && d.cmds('ask').filter((x) => x.id === 'RELATEDVID1').length === 1, 'auth said again: nothing asked again');
         at(/^ov:ask$/).run(); await sleep(50); await hu.loopFn();
         assert.ok(!at(/^ov:pane$/), 'Ask pressed again: closed');
+        // signed in, a video with no chapters: YouTube's Ask moments are its chapters (asked once, after 30 s); one
+        // with chapters of its own is never asked
+        d.send({ ev: 'state', state: 'playing', id: 'CHAPTERSVD1' }); d.send({ ev: 'extras', id: 'CHAPTERSVD1', chapters: [[0, 'Intro']], segments: [] });
+        d.send({ ev: 'time', elapsed: 31000, total: 600000 });
+        d.send({ ev: 'state', state: 'playing', id: 'MOMENTSVID1' }); d.send({ ev: 'time', elapsed: 5000, total: 600000 });
+        await sleep(100); await hu.loopFn();
+        assert.strictEqual(d.cmds('moments').length, 0, 'chapters of its own, or under 30 s: none asked');
+        d.send({ ev: 'time', elapsed: 31000, total: 600000 }); d.send({ ev: 'time', elapsed: 32000, total: 600000 });
+        await until(() => d.cmds('moments').length, 2000, 'asked after 30 s');
+        await sleep(100);
+        assert.deepStrictEqual(d.cmds('moments'), [{ cmd: 'moments', id: 'MOMENTSVID1' }], 'once');
+        d.send({ ev: 'moments', id: 'MOMENTSVID1', items: [{ ms: 30000, text: 'The first moment' }, { ms: 300000, text: 'Later on' }, { ms: -1, text: 'bad' }] });
+        d.send({ ev: 'time', elapsed: 40000, total: 600000 });
+        disp.onPageFocus('ov:play');
+        await drawnUntil(() => texts.some((x) => x.indexOf('The first moment') >= 0) || (texts.length = 0, false), 'the moment playing shown as its chapter');
+        d.send({ ev: 'extras', id: 'MOMENTSVID1', chapters: [], segments: [[50000, 60000, 'sponsor']] });
+        d.send({ ev: 'time', elapsed: 41000, total: 600000 });
+        await drawnUntil(() => texts.some((x) => x.indexOf('The first moment') >= 0) || (texts.length = 0, false), 'extras with no chapters: the moments stay');
         d.send({ ev: 'hello', service: '0.5.8', caps: ['loop'] });
         await sleep(100); await hu.loopFn();
         assert.ok(!at(/^ov:notes$/) && !at(/^ov:ask$/), 'an older service: no Comments, no Ask');

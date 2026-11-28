@@ -270,5 +270,9 @@
   "Ask": "Demander",
   "{count} replies": "{count} réponses",
   "Summarize the video": "Résume la vidéo",
+  "Top": "Populaires",
+  "Newest": "Récents",
+  "Loading replies...": "Chargement des réponses...",
+  "The replies could not be loaded - tap to try again": "Les réponses n'ont pas pu être chargées - touchez pour réessayer",
   "Gemini could not answer - ask again": "Gemini n'a pas pu répondre - redemandez"
 }
