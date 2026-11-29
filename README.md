@@ -205,7 +205,8 @@ Thanks to everyone whose code is in RideTube:
 - @istt1899: the HTTP and SOCKS5 tunnels used for the MGU Store's proxy, from their fork.
 - @7amoody1985: streaming the playing video in a window that follows playback, and seeks and resumes that start
   where you are, from #20.
-- @jaimeen77-cmyk: the Korean translation and the Hangul font.
+- @jaimeen77-cmyk: the Korean translation, the Hangul font, and Korean text on the car's GPU (#28).
+- @robertnisipeanu: the volume pill on the car's 0 to 100 scale (#27).
 
 ## License
 
