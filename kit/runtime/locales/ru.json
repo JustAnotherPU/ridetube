@@ -274,5 +274,11 @@
   "No replies": "Нет ответов",
   "Loading replies...": "Загрузка ответов...",
   "The replies could not be loaded - tap to try again": "Не удалось загрузить ответы - нажмите, чтобы повторить",
-  "Gemini could not answer - ask again": "Gemini не смог ответить - спросите ещё раз"
+  "Gemini could not answer - ask again": "Gemini не смог ответить - спросите ещё раз",
+  "Comments in the player: the top comments and their replies, Top or Newest": "Комментарии в плеере: лучшие комментарии и ответы на них, «Популярные» или «Новые»",
+  "Ask: YouTube's Gemini answers questions about the video, with moments to jump to": "«Спросить»: Gemini от YouTube отвечает на вопросы о видео и показывает моменты для перехода",
+  "A video with no chapters gets chapters from Ask": "Видео без глав получает главы из «Спросить»",
+  "Repeat plays the video again and again": "«Повтор» воспроизводит видео снова и снова",
+  "The cluster and head-up display show what plays next": "Приборная панель и проекционный дисплей показывают, что будет дальше",
+  "In the player, the touchpad shows its pointer and two fingers scroll Comments and Ask": "В плеере тачпад показывает указатель, а двумя пальцами можно листать комментарии и «Спросить»"
 }

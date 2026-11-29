@@ -386,7 +386,7 @@ async function appFrames() {
       assert.deepStrictEqual(news.due('0.5', true, '0.6.0'), { show: '0.6', seen: '0.6' }, '0.5 -> 0.6: the notes');
       assert.deepStrictEqual(news.due(undefined, false, '0.6.0'), { show: null, seen: '0.6' }, 'first install of 0.6: nothing new');
       assert.deepStrictEqual(news.due('0.6', true, '0.6.1'), { show: null, seen: '0.6' }, 'within 0.6: once only');
-      assert.deepStrictEqual(news.due('0.6', true, '0.7.0'), { show: null, seen: '0.7' }, 'a series without notes: nothing');
+      assert.deepStrictEqual(news.due('0.7', true, '0.8.0'), { show: null, seen: '0.8' }, 'a series without notes: nothing');
       const appV = require('../../apps/jap_ridetube/app.json').version;
       assert.ok(news.NOTES[news.series(appV)], 'this release (' + appV + ') has notes');
       const keys = [news.TITLE].concat(...Object.values(news.NOTES));

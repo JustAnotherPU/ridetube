@@ -275,5 +275,11 @@
   "No replies": "답글 없음",
   "Loading replies...": "답글 불러오는 중...",
   "The replies could not be loaded - tap to try again": "답글을 불러올 수 없습니다 - 탭하여 다시 시도",
-  "Gemini could not answer - ask again": "Gemini가 답하지 못했습니다 - 다시 질문하세요"
+  "Gemini could not answer - ask again": "Gemini가 답하지 못했습니다 - 다시 질문하세요",
+  "Comments in the player: the top comments and their replies, Top or Newest": "플레이어의 댓글: 인기 댓글과 답글, 인기 또는 최신",
+  "Ask: YouTube's Gemini answers questions about the video, with moments to jump to": "질문하기: YouTube의 Gemini가 동영상에 관한 질문에 답하고 이동할 장면을 알려 줍니다",
+  "A video with no chapters gets chapters from Ask": "챕터가 없는 동영상은 질문하기에서 챕터를 받습니다",
+  "Repeat plays the video again and again": "반복 재생은 동영상을 계속 다시 재생합니다",
+  "The cluster and head-up display show what plays next": "계기판과 헤드업 디스플레이에 다음 재생 항목이 표시됩니다",
+  "In the player, the touchpad shows its pointer and two fingers scroll Comments and Ask": "플레이어에서 터치패드 포인터가 보이고 두 손가락으로 댓글과 질문하기를 스크롤합니다"
 }

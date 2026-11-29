@@ -306,5 +306,11 @@
   "No replies": "没有回复",
   "Loading replies...": "正在加载回复...",
   "The replies could not be loaded - tap to try again": "无法加载回复 - 点按重试",
-  "Gemini could not answer - ask again": "Gemini 无法回答，请再问一次"
+  "Gemini could not answer - ask again": "Gemini 无法回答，请再问一次",
+  "Comments in the player: the top comments and their replies, Top or Newest": "播放器中的评论：热门评论及其回复，可选热门或最新",
+  "Ask: YouTube's Gemini answers questions about the video, with moments to jump to": "提问：YouTube 的 Gemini 回答有关视频的问题，并给出可跳转的时刻",
+  "A video with no chapters gets chapters from Ask": "没有章节的视频会从“提问”获得章节",
+  "Repeat plays the video again and again": "重复播放会一遍又一遍地播放视频",
+  "The cluster and head-up display show what plays next": "仪表盘和抬头显示器会显示接下来播放的内容",
+  "In the player, the touchpad shows its pointer and two fingers scroll Comments and Ask": "在播放器中，触控板会显示指针，双指可滚动评论和提问"
 }

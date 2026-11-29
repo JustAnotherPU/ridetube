@@ -274,5 +274,11 @@
   "No replies": "Sin respuestas",
   "Loading replies...": "Cargando respuestas...",
   "The replies could not be loaded - tap to try again": "No se pudieron cargar las respuestas - toca para reintentar",
-  "Gemini could not answer - ask again": "Gemini no ha podido responder: pregunta otra vez"
+  "Gemini could not answer - ask again": "Gemini no ha podido responder: pregunta otra vez",
+  "Comments in the player: the top comments and their replies, Top or Newest": "Comentarios en el reproductor: los mejores comentarios y sus respuestas, Destacados o Recientes",
+  "Ask: YouTube's Gemini answers questions about the video, with moments to jump to": "Preguntar: el Gemini de YouTube responde preguntas sobre el vídeo, con momentos a los que saltar",
+  "A video with no chapters gets chapters from Ask": "Un vídeo sin capítulos recibe capítulos de Preguntar",
+  "Repeat plays the video again and again": "Repetir reproduce el vídeo una y otra vez",
+  "The cluster and head-up display show what plays next": "El cuadro de instrumentos y el head-up display muestran lo que sigue",
+  "In the player, the touchpad shows its pointer and two fingers scroll Comments and Ask": "En el reproductor, el touchpad muestra su puntero y dos dedos desplazan Comentarios y Preguntar"
 }

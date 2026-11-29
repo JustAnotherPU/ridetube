@@ -274,5 +274,11 @@
   "No replies": "Geen antwoorden",
   "Loading replies...": "Antwoorden laden...",
   "The replies could not be loaded - tap to try again": "De antwoorden konden niet worden geladen - tik om opnieuw te proberen",
-  "Gemini could not answer - ask again": "Gemini kon niet antwoorden - vraag het opnieuw"
+  "Gemini could not answer - ask again": "Gemini kon niet antwoorden - vraag het opnieuw",
+  "Comments in the player: the top comments and their replies, Top or Newest": "Reacties in de speler: de topreacties en hun antwoorden, Populair of Nieuwste",
+  "Ask: YouTube's Gemini answers questions about the video, with moments to jump to": "Vragen: YouTubes Gemini beantwoordt vragen over de video, met momenten om naartoe te springen",
+  "A video with no chapters gets chapters from Ask": "Een video zonder hoofdstukken krijgt hoofdstukken van Vragen",
+  "Repeat plays the video again and again": "Herhalen speelt de video steeds opnieuw",
+  "The cluster and head-up display show what plays next": "Het instrumentenpaneel en het head-up display tonen wat hierna komt",
+  "In the player, the touchpad shows its pointer and two fingers scroll Comments and Ask": "In de speler toont het touchpad zijn aanwijzer en scrollen twee vingers door Reacties en Vragen"
 }
