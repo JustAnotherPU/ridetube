@@ -81,9 +81,11 @@ function glyph(f, ch) {
  * (As appsKOR's kit and the Korean Spotify do.)
  */
 const PIECE_H = 512;
+// only taller atlases are split: the Latin and Cyrillic ones (1729 rows at most) reach the GPU whole, as before
+const SPLIT_OVER = 2048;
 function pieces(f) {
     if (f._pieces !== undefined) return f._pieces;
-    if (!(f.atlasH > PIECE_H)) return (f._pieces = null);
+    if (!(f.atlasH > SPLIT_OVER)) return (f._pieces = null);
     if (!f.alpha) f.alpha = zlib.inflateSync(Buffer.from(f._alpha, 'base64'));
     const drawn = Object.keys(f.glyphs).map((k) => f.glyphs[k]).filter((g) => g[2] && g[3]).sort((a, b) => a[1] - b[1]);
     const list = [];
@@ -113,4 +115,4 @@ function measure(f, s) {
     return w;
 }
 
-module.exports = { get, measure, glyph, piece, PIECE_H };
+module.exports = { get, measure, glyph, piece, PIECE_H, SPLIT_OVER };

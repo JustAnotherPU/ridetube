@@ -506,6 +506,14 @@ test('a tall atlas (the Korean one) goes to the GPU in pieces of at most 512 row
         assert(lit > 500, 'drawn: ' + lit);assert(diff < lit * 0.02, 'the same pixels: ' + diff + ' of ' + lit);
         // a short atlas stays whole
         const lat = fonts.get('label', 24, 'Home');assert.strictEqual(fonts.piece(lat, lat.glyphs[72]), lat);
+        // every kit atlas of SPLIT_OVER rows or less (all the Latin and Cyrillic ones) reaches the GPU whole, as before
+        fs.readdirSync(path.join(dir, 'fonts')).filter((x) => x.endsWith('.json') && x !== 'korean.json').forEach((x) => {
+            const d = JSON.parse(fs.readFileSync(path.join(dir, 'fonts', x), 'utf8'));
+            (d.sizes || [d]).filter((z) => z.glyphs && z.atlasH <= fonts.SPLIT_OVER).forEach((z) => {
+                const g = Object.keys(z.glyphs).map((k) => z.glyphs[k]).find((q) => q[2] && q[3]);
+                if (g) assert.strictEqual(fonts.piece(z, g), z, x + ' ' + z.atlasH + ' rows: whole');
+            });
+        });
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
