@@ -27,8 +27,8 @@
     },
     "org.genivi.am.commandinterface.CommandControl": {
       "_instances": "1",
-      "_methods": ["getListMainSinks"],
-      "_broadcasts": ["volumeChanged", "sinkMuteStateChanged"]
+      "_methods": ["getListMainSinks", "getListMainSinkSoundProperties"],
+      "_broadcasts": ["volumeChanged", "sinkMuteStateChanged", "mainSinkSoundPropertyChanged", "sinkNotification"]
     }
   },
   "screens": [

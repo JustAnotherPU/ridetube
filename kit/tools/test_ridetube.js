@@ -411,12 +411,14 @@ async function appFrames() {
     let batH = null;
     let rockerH = null, rockerIface = null;
     // the controller's touchpad and touch mode (FrontCCU set), the audio manager's sinks and volume events (CommandControl)
-    const car = { padH: null, sets: [], ev: {}, sinks: [{ sinkID: 1, name: 'Main', volume: 12, muteState: 'MS_UNMUTED' }] };
+    const car = { padH: null, sets: [], ev: {}, sinks: [{ sinkID: 1, name: 'MainSink', volume: 12, muteState: 'MS_UNMUTED' }, { sinkID: 1024, name: 'MediaSink_Front', volume: 0, muteState: 'MS_UNMUTED' }], sinkProps: [{ type: 44, value: 20 }] };
     hu.ctx.signals = {
         watch: async (i, n, h) => { if (h && h.statusCarSpeed2) { speedH = h.statusCarSpeed2; speedH({ speedVehicleCentreOfGravity: 0 }); } if (h && h.statusBattery2) batH = h.statusBattery2; if (h && h.statusSearchSwitch1) { rockerH = h.statusSearchSwitch1; rockerIface = i + '/' + n; } if (h && h.ZBETouchFrontSide) car.padH = h.ZBETouchFrontSide; return {}; },
         proxy: async (i) => ({ i }),
         set: async (p, f, v) => { car.sets.push(p.i + '.' + f + '=' + v.controlTouchActiveFrontSide); },
-        call: async (p, m) => (m === 'getListMainSinks' ? { listMainSinks: car.sinks, amError: 'E_OK' } : Promise.reject(new Error('no ' + m))),
+        call: async (p, m) => (m === 'getListMainSinks' ? { listMainSinks: car.sinks, amError: 'E_OK' }
+            : m === 'getListMainSinkSoundProperties' ? { listSoundProperties: car.sinkProps, amError: 'E_OK' }
+            : Promise.reject(new Error('no ' + m))),
         on: async (p, name, fn) => { car.ev[name] = fn; },
     };
     hu.ctx.scroll = (dy) => disp.scrollPage(dy);
@@ -2373,24 +2375,43 @@ async function wp12Frames(x) {
       assert.ok(disp.ptrShown(), 'the pointer back');
       await turn(1);
       assert.ok(!disp.ptrShown(), 'a turn of the knob: the pointer goes'); }
-    // the volume (the audio manager's events): a pill with the level and up / down, 2 s
-    { await until(() => car.ev.volumeChanged, 2000, 'volumeChanged subscribed');
+    // the volume (the audio manager's events): MainSink only, 0..100 visual volume (MSP 44 / NT 91 / NT 1), raw fallback, 2 s
+    { await until(() => car.ev.volumeChanged && car.ev.mainSinkSoundPropertyChanged && car.ev.sinkNotification, 2000, 'volume events subscribed');
       const pill = () => { car.drawn.length = 0; return settle().then(() => sleep(300)).then(settle).then(() => car.drawn.slice()); };
+      car.ev.volumeChanged({ sinkID: 1024, volume: 33 });
+      assert.ok((await pill()).indexOf('33') < 0, 'non-MainSink volume ignored');
+      // startup MSP 44 seed (20) must not suppress raw volumeChanged before a visual event arrives
       car.ev.volumeChanged({ sinkID: 1, volume: 13 });
-      assert.ok((await pill()).indexOf('13') >= 0, 'volume up: the pill shows 13');
+      assert.ok((await pill()).indexOf('13') >= 0, 'raw fallback volume up still works when only seeded at startup');
+      car.ev.sinkMuteStateChanged({ sinkID: 1, muteState: 'MS_MUTED' });
+      assert.ok((await pill()).indexOf('-') >= 0, 'mute works in raw fallback mode');
+      car.ev.sinkMuteStateChanged({ sinkID: 1, muteState: 'MS_UNMUTED' });
+      assert.ok((await pill()).indexOf('13') >= 0, 'unmute in raw fallback shows raw level, not stale visual seed');
+      car.ev.sinkNotification({ sinkID: 1, notification: { type: 1, value: 25 } });
+      assert.ok((await pill()).indexOf('25') >= 0, 'visual volume (NT 1): the pill shows 25');
+      car.ev.sinkNotification({ sinkID: 1, notification: { type: 91, value: 100 } });
+      car.ev.mainSinkSoundPropertyChanged({ sinkID: 1, soundProperty: { type: 44, value: 100 } });
+      car.ev.volumeChanged({ sinkID: 1, volume: 60 });
+      const at100 = await pill();
+      assert.ok(at100.indexOf('100') >= 0 && at100.indexOf('60') < 0, 'visual 100 kept; raw volumeChanged suppressed once visual event seen');
       if (process.env.PILL_PNG) {   // a look at it: the page's last frame, drawn in software (the car draws the same words)
         const { Canvas } = require(path.join(hu.kitDir, 'canvas')), { play } = require(path.join(hu.kitDir, 'record'));
-        const r = disp.frame || null, rec = hu.lastCv || null;
+        const rec = hu.lastCv || null;
         const L = disp.layers ? Object.values(disp.layers).find((l) => l && l.frame) : null;
         const src = rec || (L && L.frame);
         if (src) { const c = new Canvas(src.w || 1600, src.h || 520); play(src.words(), c); fs.writeFileSync(process.env.PILL_PNG, c.png()); }
         else console.log('PILL_PNG: no frame', Object.keys(disp).filter((k) => /frame|layer|last/i.test(k)).join(','));
       }
-      car.ev.volumeChanged({ sinkID: 1, volume: 11 });
-      assert.ok((await pill()).indexOf('11') >= 0, 'volume down: the pill shows 11');
+      car.ev.sinkNotification({ sinkID: 1, notification: { type: 91, value: 32767 } });
+      car.ev.mainSinkSoundPropertyChanged({ sinkID: 1, soundProperty: { type: 44, value: -99 } });
+      car.ev.mainSinkSoundPropertyChanged({ sinkID: 1, soundProperty: { type: 44, value: 42 } });
+      const at42 = await pill();
+      assert.ok(at42.indexOf('42') >= 0 && at42.indexOf('32767') < 0 && at42.indexOf('-99') < 0, 'visual down to 42; invalid sentinels ignored');
+      car.ev.sinkMuteStateChanged({ sinkID: 1024, muteState: 'MS_MUTED' });
+      assert.ok((await pill()).indexOf('42') >= 0, 'non-MainSink mute ignored');
       car.ev.sinkMuteStateChanged({ sinkID: 1, muteState: 'MS_MUTED' });
       const m = await pill();
-      assert.ok(m.indexOf('-') >= 0 && m.indexOf('11') < 0, 'muted: no level');
+      assert.ok(m.indexOf('-') >= 0 && m.indexOf('42') < 0, 'muted: no level');
       await sleep(2100);
       assert.ok((await pill()).indexOf('-') < 0, 'gone 2 s later');
       speed(0); await settle(); }                       // (the speed read again: an old one counts as moving)
