@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (app 0.6.8 and service 0.5.9)
+## App 0.6.9 and service 0.5.9
 
 Comments and Gemini's Ask in the player, laid out as in YouTube's TV apps.
 
@@ -14,6 +14,9 @@ Comments and Gemini's Ask in the player, laid out as in YouTube's TV apps.
 - With the pane open, Repeat is only in the menu, to leave room for the other controls.
 - Needs service 0.5.9. With an older service the buttons don't show.
 - Fixed in the service: the Library could show a download as ready a moment before it finished, still under the title it had when you asked for it.
+- The car's cluster and head-up display list the video playing and the next ones from the queue, up to 5. Contributed by @cars-done (PR #25). The head-up display's top line still says "Online source": that is the car's own label for the player, and RideTube can't change it.
+- Fixed in the service: a video resumed far into it, then paused and played again before its first second, gave the car only the start of the audio with a jump past its end, and the car refused it (ITEM_UNPLAYABLE). It now waits for the whole audio file, as a seek there does.
+- The health check names the yt-dlp the service really uses: after an update the row says "(updated)", not the bundled version.
 
 ## App 0.6.7 and service 0.5.8
 

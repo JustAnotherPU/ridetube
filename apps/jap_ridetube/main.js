@@ -1524,7 +1524,7 @@ mgu.run({
             const pod = model.active() && noVideo();   // driving: podcast mode (no picture, big controls, always shown)
             const pane = !pod && paneShown();
             if (pane) SW = FW - PANE_W;
-            paneBody = null;
+            if (!pane) paneBody = null;                   // (shown: kept, pinned() reads it before drawPane places it again)
             picArea = pod ? null : { SW, s, ctls };        // double taps: the video player only (podcast mode has its big buttons)
             if (videoShown && !pod) cv.video(VID, ...vbox(0, 0, pane ? Math.round(SW * s) : pl.w, pl.h), 0);
             if (!overlay() && !pod) {

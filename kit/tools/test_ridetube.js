@@ -1052,7 +1052,8 @@ async function appFrames() {
         assert.deepStrictEqual(cwalk, ['tgt:ov:sort:top', 'tgt:ov:sort:new'].concat([0, 1, 2, 3, 4, 5].map((k) => 'tgt:ov:cm:' + k)), 'the orders, then every card');
         await sleep(300); await drawn();
         assert.ok(texts.indexOf('@recent0  ·  il y a 1 jour') < 0 && texts.indexOf('@recent5  ·  il y a 1 jour') >= 0, 'the knob scrolls it: ' + texts.join('|'));
-        for (let k = 0; k < 5; k++) { speedH({ speedVehicleCentreOfGravity: 0 }); await sleep(900); }   // (the speed signal stays fresh: parked)
+        for (let k = 0; k < 12; k++) { speedH({ speedVehicleCentreOfGravity: 0 }); await sleep(900); }   // (the speed signal stays fresh: parked; past the 10 s resume notice, which pins the overlay too)
+        d.send({ ev: 'time', elapsed: 6000, total: 200000 }); await sleep(50);   // (a tick: the frame drawn again, as playing does)
         await drawn();
         assert.ok(at(/^ov:pane$/), 'the pane stays past the overlay\'s 4 s');
         // Ask, signed out, no key: where to get one; nothing asked
