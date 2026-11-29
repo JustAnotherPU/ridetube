@@ -1,5 +1,10 @@
 # Changelog
 
+## Next release (app)
+
+- **Fix: Korean titles and labels blank on the car** (the menus in the car's own list were Korean, the app's screens showed no Hangul at all; Latin text and numbers still drew). mgu-render keeps every app's glyph atlases in one shared texture of two 1024 x 4096 columns, and an atlas goes there whole: the Korean atlas (1024 x 2976) found no room once other atlases took more than 1120 rows of a column. A tall atlas now goes to the GPU in pieces of at most 512 rows (`fonts.piece`), each its own atlas, and `record.js` sends one glyph run per piece. The software path and measuring keep the whole atlas; short atlases are unchanged. (The same fix as the Korean edition of Spotify and appsKOR's kit.)
+- Tests: `test_runtime` (Korean text recorded in pieces of at most 512 rows, never the whole atlas, drawing the same pixels).
+
 ## Next release (service)
 
 - After a pause, playing again could stay silent until you pressed play a second time. The car had kept RideTube's sound on a connection of its own that played nothing. The service now closes that connection and opens a new one. Seen in a log report from a car in Romania.
