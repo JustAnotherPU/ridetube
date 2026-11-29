@@ -3739,6 +3739,43 @@ async function main() {
         await idle();
     });
 
+    await t('7CHD6S: resumed after a STOP, the car dropped ours and holds our source on a connection of its own: that one goes, ours is made anew, then playFile', async () => {
+        // car log (0.5.7): disconnect E_NON_EXISTENT, connect E_ALREADY_EXISTS, playFile OK, then silence until the user played again
+        if (!fs.existsSync(path.join(cache, 'WP2AUDIO001'))) mkVideo('WP2AUDIO001');
+        c.clear();
+        c.send({ cmd: 'play', id: 'WP2AUDIO001', rect: '1280x720' });
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'playing');
+        subs.playerState('PLAYER_STATE_PLAY'); tick(20000);
+        subs.playerState('PLAYER_STATE_STOP');
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'paused');
+        const mine = ours().map((x) => x.mainConnectionID);
+        conns = conns.filter((x) => x.sourceID !== 1046).concat([{ mainConnectionID: 99, sourceID: 1046, sinkID: 1024, connectionState: 'CS_SUSPENDED' }]);
+        const seq = [], from = logs.length;
+        const undo = hook(d.audio.cc, async (m, a, real) => {
+            let r;
+            if (m === 'disconnect' && !conns.some((x) => x.mainConnectionID === a.mainConnectionID)) r = { amError: 'E_NON_EXISTENT' };
+            else if (m === 'connect' && ours().length) r = { mainConnectionID: ours()[0].mainConnectionID, amError: 'E_ALREADY_EXISTS' };
+            else r = await real();
+            seq.push(m + (a && a.mainConnectionID !== undefined ? ' ' + a.mainConnectionID : '') + ' ' + r.amError);
+            return r;
+        });
+        try {
+            calls.length = 0; c.clear();
+            c.send({ cmd: 'resume' });
+            await c.waitFor((x) => x.ev === 'state' && x.state === 'playing');
+            await waitUntil(() => called('playFile').length > 0);
+            assert.deepStrictEqual(seq.slice(0, 4), ['disconnect ' + mine[0] + ' E_NON_EXISTENT', 'connect E_ALREADY_EXISTS', 'disconnect 99 E_OK', 'connect E_OK'], seq.join('|'));
+            assert.ok(logs.slice(from).some((l) => /leftover connection 99 \(CS_SUSPENDED\) disconnect/.test(l)), logs.slice(from).join('|'));
+            assert.strictEqual(ours().length, 1, 'one connection of ours');
+            assert.notStrictEqual(ours()[0].mainConnectionID, 99, 'the car\'s one gone');
+            assert.ok(!c.evs.some((x) => x.ev === 'error'));
+            subs.playerState('PLAYER_STATE_PLAY');
+            tick(0); await waitUntil(() => called('setTime').length > 0);   // the first tick takes it back to the place
+            assert.deepStrictEqual(called('setTime')[0].a, { newTimeElapsed: 20000 });
+        } finally { undo(); }
+        await idle();
+    });
+
     const unplayable = () => subs.playbackErrorEvent({ event: 'ITEM_UNPLAYABLE' });
     const started = async (id) => {
         if (!fs.existsSync(path.join(cache, id))) mkVideo(id);

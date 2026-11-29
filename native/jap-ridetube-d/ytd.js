@@ -1236,7 +1236,7 @@ Audio.prototype.dropLeftovers = async function () {
     const ours = (Array.isArray(list) ? list : []).filter((c) => c && c.sourceID === SOURCE_ID);
     for (const c of ours) {
         const r = await this.cc.callMethod('disconnect', { mainConnectionID: c.mainConnectionID }, 5000).catch((e) => String(e));
-        this.opts.log('leftover connection ' + c.mainConnectionID + ' disconnect ' + JSON.stringify(r));
+        this.opts.log('leftover connection ' + c.mainConnectionID + (c.connectionState ? ' (' + c.connectionState + ')' : '') + ' disconnect ' + JSON.stringify(r));
     }
     return ours.length;
 };
@@ -1249,8 +1249,18 @@ Audio.prototype.play = function (file) {
 Audio.prototype.playNow = async function (file) {
     await this.init();
     await this.waitAvailable();
-    const r = await this.cc.callMethod('connect', { sourceID: SOURCE_ID, sinkID: SINK_ID }, 5000);
-    this.opts.log('connect ' + JSON.stringify(r));
+    const connect = async () => {
+        const x = await this.cc.callMethod('connect', { sourceID: SOURCE_ID, sinkID: SINK_ID }, 5000);
+        this.opts.log('connect ' + JSON.stringify(x));
+        return x;
+    };
+    let r = await connect();
+    if (r && r.amError === 'E_ALREADY_EXISTS') {
+        // 7CHD6S: after a pause the car kept our source on a connection of its own, and playFile on it played nothing
+        // until the user played again (a fresh connect): so that connection goes and ours is made anew
+        await this.dropLeftovers();
+        r = await connect();
+    }
     if (!r || (r.amError !== 'E_OK' && r.amError !== 'E_ALREADY_EXISTS')) throw new Error('audio connect: ' + (r && r.amError));
     this.connId = r.mainConnectionID;
     if (this.connId === undefined || this.connId === null) this.connId = -1; // id unknown: release sweeps by source
@@ -3051,6 +3061,7 @@ Daemon.prototype.play = async function (id, rect, fill, at, quality, skip, resto
     this.head = null;
     this.underruns = [];   // the recoveries of the last minute (onPlaybackError)
     this.timeSent = false; // a `time` of this play went out (onTime)
+    this.lastTimeEv = 0;   // its first `time` goes out even right after the last play's
     this.recovering = false;
     this.headWait = false;
     this.switching = false;
