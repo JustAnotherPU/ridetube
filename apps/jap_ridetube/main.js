@@ -626,7 +626,15 @@ mgu.run({
         // the pad sends fingers only in touch mode: on while our page shows where the kit runs the screen, off after
         const padWanted = () => ui.isVisible('VIEW') && (!ui.hasFocus || ui.hasFocus('VIEW')) && !!(last && last.own);   // (last: the frame drawn last)
         // two fingers scroll, one finger moves the pointer, a tap presses what it is on
-        const pad = new Touchpad((dy) => { if (ctx.scroll && ctx.scroll(dy)) dirty = true; },
+        let padRest = 0;   // two fingers on the side pane: the px short of its next line
+        const pad = new Touchpad((dy) => {
+            if (mode === 'player' && paneBody) {   // the player has no page to scroll: the side pane does, a line every PANE_LINE px
+                padRest += dy; const n = Math.trunc(padRest / PANE_LINE);
+                if (n) { padRest -= n * PANE_LINE; paneTop += n; wake(); }
+                return;
+            }
+            if (ctx.scroll && ctx.scroll(dy)) dirty = true;
+        },
             (dx, dy) => { if (ctx.pointer) ctx.pointer.move(dx, dy); }, () => { if (ctx.pointer) ctx.pointer.tap(); });
         const touchMode = ctx.signals.proxy && ctx.signals.set ? new TouchMode(ctx.signals, log) : null;
         Promise.resolve(ctx.signals.watch('de.bmw.infotainment.ControllerElements', '1', {

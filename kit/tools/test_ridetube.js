@@ -1056,6 +1056,23 @@ async function appFrames() {
         d.send({ ev: 'time', elapsed: 6000, total: 200000 }); await sleep(50);   // (a tick: the frame drawn again, as playing does)
         await drawn();
         assert.ok(at(/^ov:pane$/), 'the pane stays past the overlay\'s 4 s');
+        // the controller's touchpad over the video (car test 29/11): two fingers scroll the pane (the player has no page
+        // to scroll); one finger moves the pointer, drawn over the picture (the player has no kit header to carry it)
+        { assert.ok(car.padH, 'the touchpad watched');
+          const lift = () => car.padH({ statusSystemModeFrontSide: 3 });
+          const firstShown = () => { const m = texts.map((t) => /^@recent(\d+) /.exec(t)).find(Boolean); return m ? +m[1] : -1; };
+          const before = firstShown();   // (the frame just drawn above)
+          for (let k = 0; k <= 10; k++) { const y = 300 - 200 * k / 10; car.padH({ statusSystemModeFrontSide: 3, touchCoordinatesX1FrontSide: 200, touchCoordinatesY1FrontSide: y, touchCcoordinatesX2FrontSide: 280, touchCoordinatesY2FrontSide: y + 4, touchCoordinatesZ1FrontSide: 0 }); }
+          lift(); await sleep(100); await drawn();
+          assert.ok(before >= 2 && firstShown() >= 0 && firstShown() < before, 'two fingers down on the pad: the pane went back up (' + before + ' -> ' + firstShown() + ')');
+          let dots = 0; const od = disp._drawPtr;
+          disp._drawPtr = function (c) { if (this.ptrShown()) dots++; return od.call(this, c); };
+          disp.ptr = null;
+          for (let k = 0; k <= 10; k++) { car.padH({ statusSystemModeFrontSide: 3, touchCoordinatesX1FrontSide: 200 + k * 10, touchCoordinatesY1FrontSide: 200, touchCoordinatesZ1FrontSide: 0 }); await sleep(20); }
+          lift(); await sleep(100); await drawn();
+          disp._drawPtr = od;
+          assert.ok(disp.ptrShown() && dots > 0 && disp.app && disp.app.bare, 'one finger over the video: the pointer drawn over it (' + dots + ')');
+          disp.ptr = null; }
         // Ask, signed out, no key: where to get one; nothing asked
         at(/^ov:ask$/).run(); await sleep(50); await drawn();
         assert.ok(texts.some((x) => /aistudio\.google\.com/.test(x)) && texts.indexOf('Gemini') >= 0, 'no key: where to get one: ' + texts.join('|'));

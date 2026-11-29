@@ -1,6 +1,6 @@
 # Changelog
 
-## App 0.6.9 and service 0.5.9
+## App 0.6.10 and service 0.5.9
 
 Comments and Gemini's Ask in the player, laid out as in YouTube's TV apps.
 
