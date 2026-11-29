@@ -1,6 +1,6 @@
 # Changelog
 
-## App 0.6.10 and service 0.5.9
+## App 0.6.12 and service 0.5.9
 
 Comments and Gemini's Ask in the player, laid out as in YouTube's TV apps.
 
@@ -12,6 +12,9 @@ Comments and Gemini's Ask in the player, laid out as in YouTube's TV apps.
 - Without an account, or where YouTube does not offer Ask, your own Gemini API key can summarize the video instead (free at aistudio.google.com/apikey): turn on the Phone remote, open its page on your phone and paste the key into the box. The car keeps it (only the service can read it) and sends it to Google only. Nothing is asked until you tap Summarize the video. Remove key in the pane deletes it from the car.
 - The pane only shows while the picture shows. In podcast mode (driving) it is hidden.
 - With the pane open, Repeat is only in the menu, to leave room for the other controls.
+- In the player, the touchpad's pointer now shows over the video, and two fingers on the touchpad scroll the Comments or Ask pane.
+- The knob now goes through the player's top bar from left to right: Back, Ask, Comments, Download, On phone. It used to jump from Back to Download, then back to Comments and Ask.
+- The app log notes what the touchpad sent, one line every 5 seconds while it is used, so Send logs shows touchpad problems.
 - Needs service 0.5.9. With an older service the buttons don't show.
 - Fixed in the service: the Library could show a download as ready a moment before it finished, still under the title it had when you asked for it.
 - The car's cluster and head-up display list the video playing and the next ones from the queue, up to 5. Contributed by @cars-done (PR #25). The head-up display's top line still says "Online source": that is the car's own label for the player, and RideTube can't change it.

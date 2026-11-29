@@ -997,6 +997,10 @@ async function appFrames() {
         const full = frame().vrect;
         assert.ok(full, 'the picture (parked)');
         assert.ok(at(/^ov:notes$/) && at(/^ov:ask$/), 'Comments and Ask in the top bar: ' + disp.pageTargets.map((x) => x.key));
+        // the knob goes through the top bar as it reads, left to right (it went Back, Download, Comments, Ask, On phone)
+        const rowOrder = () => { const top = disp.pageTargets.filter((t) => /^ov:/.test(t.key) && t.y + t.h / 2 < 120), ks = top.map((t) => t.key);
+            assert.deepStrictEqual(ks, top.slice().sort((p, q) => p.x - q.x).map((t) => t.key), 'the top bar in the knob\'s order: ' + ks); return ks; };
+        assert.deepStrictEqual(rowOrder(), ['ov:back', 'ov:ask', 'ov:notes', 'ov:dl', 'ov:qr']);
         at(/^ov:notes$/).run();
         const drawnUntil = async (fn, what) => { for (let k = 0; k < 20 && !fn(); k++) { await sleep(100); await hu.loopFn(); } assert.ok(fn(), what); };
         await drawnUntil(() => d.cmds('comments').length, 'comments asked');
@@ -1040,6 +1044,7 @@ async function appFrames() {
         const v = frame().vrect;
         assert.ok(v && v[0] + v[2] <= (1600 - 500) * disp.place.scale + 1 && v[2] < full[2], 'the picture left of the pane: ' + v + ' (was ' + full + ')');
         const px = (k) => { const t = at(new RegExp('^' + k + '$')); return [t.x, t.x + t.w]; }, pane = at(/^ov:pane$/);
+        rowOrder();
         assert.ok(at(/^ov:dl$/) && px('ov:back')[1] + 200 <= px('ov:ask')[0], 'the top bar beside the pane: Back, room for the title, then Ask: ' + px('ov:back') + ' ' + px('ov:ask'));
         ['ov:close', 'ov:rw', 'ov:play', 'ov:ff', 'ov:q', 'ov:zoom', 'ov:ask', 'ov:notes'].forEach((k) => assert.ok(px(k)[1] <= pane.x, k + ' left of the pane'));
         [['ov:close', 'ov:rw'], ['ov:rw', 'ov:play'], ['ov:play', 'ov:ff'], ['ov:ff', 'ov:q'], ['ov:q', 'ov:zoom'], ['ov:ask', 'ov:notes']].forEach(([a1, b1]) => assert.ok(px(a1)[1] <= px(b1)[0], a1 + ' clear of ' + b1));

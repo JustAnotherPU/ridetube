@@ -627,7 +627,15 @@ mgu.run({
         const padWanted = () => ui.isVisible('VIEW') && (!ui.hasFocus || ui.hasFocus('VIEW')) && !!(last && last.own);   // (last: the frame drawn last)
         // two fingers scroll, one finger moves the pointer, a tap presses what it is on
         let padRest = 0;   // two fingers on the side pane: the px short of its next line
+        // what the pad did, one log line every 5 s while in use (car reports: nothing / not in touch mode / moves)
+        const padN = { frames: 0, other: 0, moves: 0, scrolls: 0, taps: 0 };
+        setInterval(() => {
+            if (!padN.frames) return;
+            log.info('touchpad: ' + Object.keys(padN).map((k) => k + ' ' + padN[k]).join(', ') + ' (' + mode + (paneBody ? ', pane' : '') + ')');
+            Object.keys(padN).forEach((k) => { padN[k] = 0; });
+        }, 5000);
         const pad = new Touchpad((dy) => {
+            padN.scrolls++;
             if (mode === 'player' && paneBody) {   // the player has no page to scroll: the side pane does, a line every PANE_LINE px
                 padRest += dy; const n = Math.trunc(padRest / PANE_LINE);
                 if (n) { padRest -= n * PANE_LINE; paneTop += n; wake(); }
@@ -635,11 +643,12 @@ mgu.run({
             }
             if (ctx.scroll && ctx.scroll(dy)) dirty = true;
         },
-            (dx, dy) => { if (ctx.pointer) ctx.pointer.move(dx, dy); }, () => { if (ctx.pointer) ctx.pointer.tap(); });
+            (dx, dy) => { padN.moves++; if (ctx.pointer) ctx.pointer.move(dx, dy); }, () => { padN.taps++; if (ctx.pointer) ctx.pointer.tap(); });
         const touchMode = ctx.signals.proxy && ctx.signals.set ? new TouchMode(ctx.signals, log) : null;
         Promise.resolve(ctx.signals.watch('de.bmw.infotainment.ControllerElements', '1', {
             ZBETouchFrontSide: (v) => {
                 if (!padWanted()) { pad.reset(); return; }
+                padN.frames++; if (v && v.statusSystemModeFrontSide !== PAD_MODE) padN.other++;
                 if (v && v.statusSystemModeFrontSide !== PAD_MODE && touchMode) touchMode.lost();
                 pad.feed(v);
             },
@@ -1553,7 +1562,7 @@ mgu.run({
             };
             // top: back to the list, the title and channel over a scrim
             cv.gradientRect(0, 0, SW, 160, [[0, '#000000d8'], [1, '#00000000']]);
-            const bx = LX + 44, by = 52;
+            const bx = LX + 44, by = 52, topAt = cv.targets.length;
             ctl('ov:back', bx, by, 30, () => goBack(browse), (c) => cv.polyline([[bx + 5, by - 12], [bx - 7, by], [bx + 5, by + 12]], 5, c));
             const ch = model.channel || (model.item(model.id) || {}).channel;
             // top right, Download (cap download), left of On phone: a press downloads the video; on one downloaded (or on its
@@ -1601,6 +1610,8 @@ mgu.run({
                 });
                 cv.text(translate('On phone'), px - 42, by + 9, 24, '#ffffff', Object.assign({}, LIT, { align: 'right' }));
             }
+            // laid out from the right, so declared out of order: the knob goes through them as they read, left to right
+            cv.targets.splice(topAt, Infinity, ...cv.targets.slice(topAt).sort((p, q) => p.x - q.x));
             if (model.id && qrUntil > Date.now()) {
                 const url = 'https://youtu.be/' + model.id + (qrAt > 5000 ? '?t=' + Math.floor(qrAt / 1000) : ''), mod = 8;   // a fixed code while it is scanned
                 const n = QR.encode(url).length, side = (n + 8) * mod, cw = side + 520, chh = side + 60, qx0 = cx - cw / 2, qy0 = cy - chh / 2;
