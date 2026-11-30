@@ -89,6 +89,7 @@ function defaults() {
         sbCategories: ['sponsor', 'selfpromo', 'interaction', 'intro', 'outro', 'music_offtopic'], // looked up, sent in extras  // a prefetched stream lookup is used this long (ytfetch: 30 min, URLs: ~6 h)
         headMarginMs: 1500,  // on the head file: wait for audio.m4a this close to the head's end
         audioRetryMs: 1000,  // the audio start (connect + playFile) failed: tried once more after this
+        audioBusyWaitsMs: [1000, 2000, 3000, 4000],   // the car refused the route (E_NOT_POSSIBLE): asked again after each
         underrunWaitMs: 500, // the player ran dry (underrun): started again at the clock after this
         unplayableWaitMs: 2000, // ITEM_UNPLAYABLE before the first tick: the file given to the player once more after this
         thumbMax: 150,
@@ -3140,22 +3141,27 @@ Daemon.prototype.play = async function (id, rect, fill, at, quality, skip, resto
     if (this.head && this.fullReady) await this.switchToFull(); // audio.m4a came during the connect
     return undefined;
 };
-// connect + playFile, once more after a wait (BMW can refuse a route just after a disconnect: E_NOT_POSSIBLE, seen on
-// marilykinson-glitch's car); gen: the play or resume it belongs to, gone stale -> the first error, no second try
+// connect + playFile, once more after a wait. A refused route (E_NOT_POSSIBLE: just after a disconnect, seen on
+// marilykinson-glitch's car; between two videos, CBF7LX 29/11 and our X5 26/11, the car busy for longer than 1 s) is
+// asked again after each of audioBusyWaitsMs (10 s in all). gen: the play or resume it belongs to, gone stale -> the
+// error as it is, nothing asked again
 Daemon.prototype.startAudio = async function (file, gen) {
     this.headFile = path.basename(file) === 'audio.head.m4a'; // the player's file: paused on the head, onFullAudio drops `head` first
     let size = '?';
     try { size = fs.statSync(file).size; } catch (e) { /* missing: playFile says so */ }
     this.log('audio: ' + path.basename(file) + ' (' + size + ' B) to the player');
-    try {
-        return await this.audio.play(file);
-    } catch (e) {
-        if (gen !== this.gen) throw e;
-        this.log('audio start: ' + e.message + ' - again in ' + this.opts.audioRetryMs + ' ms');
-        await this.audio.release();   // (connect may have worked before playFile failed)
-        await sleep(this.opts.audioRetryMs);
-        if (gen !== this.gen) throw e;
-        return this.audio.play(file);
+    for (let n = 0; ; n++) {
+        try {
+            return await this.audio.play(file);
+        } catch (e) {
+            if (gen !== this.gen) throw e;
+            const wait = /E_NOT_POSSIBLE/.test(e.message) ? this.opts.audioBusyWaitsMs[n] : n === 0 ? this.opts.audioRetryMs : undefined;
+            if (wait === undefined) throw e;
+            this.log('audio start: ' + e.message + ' - again in ' + wait + ' ms');
+            await this.audio.release();   // (connect may have worked before playFile failed)
+            await sleep(wait);
+            if (gen !== this.gen) throw e;
+        }
     }
 };
 // audio.m4a is complete. On the head: switch now; paused: resume() switches (as after a STOP mid-file)

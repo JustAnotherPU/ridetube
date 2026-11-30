@@ -3630,7 +3630,7 @@ async function main() {
         tick(0);
         await waitUntil(() => !d.recovering && called('setTime').length === n, 4000);
     };
-    d.opts.underrunWaitMs = 60; d.opts.audioRetryMs = 60;
+    d.opts.underrunWaitMs = 60; d.opts.audioRetryMs = 60; d.opts.audioBusyWaitsMs = [60, 60, 60];
 
     await t('WP2 underrun on the full file: after the wait the player again at the clock (new connection), state stays playing; other events stay errors', async () => {
         await cached('WP2UNDRUN01');
@@ -3717,23 +3717,38 @@ async function main() {
         await idle();
     });
 
-    await t('WP2 audio start: a refused connect is tried once more and plays; refused twice -> error, nothing left connected', async () => {
+    await t('WP2 audio start: a refused route (E_NOT_POSSIBLE) is asked again after each busy wait and plays; refused past them -> error; another failure: once more only; nothing left connected', async () => {
+        // CBF7LX (29/11) and our X5 (26/11): connect E_NOT_POSSIBLE twice 1 s apart between two videos -> error
         if (!fs.existsSync(path.join(cache, 'WP2AUDIO001'))) mkVideo('WP2AUDIO001');
-        let refuse = 1, asked = 0;
-        const undo = hook(d.audio.cc, (m, a, real) => { if (m !== 'connect') return real(); asked++; return refuse-- > 0 ? Promise.resolve({ amError: 'E_NOT_POSSIBLE' }) : real(); });
+        let refuse = 3, asked = 0, code = 'E_NOT_POSSIBLE';
+        const undo = hook(d.audio.cc, (m, a, real) => { if (m !== 'connect') return real(); asked++; return refuse-- > 0 ? Promise.resolve({ amError: code }) : real(); });
         try {
             c.clear(); calls.length = 0;
             c.send({ cmd: 'play', id: 'WP2AUDIO001', rect: '1280x720' });
             await c.waitFor((x) => x.ev === 'state' && x.state === 'playing');
-            assert.strictEqual(asked, 2);
+            assert.strictEqual(asked, 4, 'refused 3 times, the 4th plays');
             assert.ok(!c.evs.some((x) => x.ev === 'error'));
             assert.strictEqual(ours().length, 1);
             await idle();
-            refuse = 2; asked = 0;
+            refuse = 4; asked = 0;
             c.send({ cmd: 'play', id: 'WP2AUDIO001', rect: '1280x720' });
             await c.waitFor((x) => x.ev === 'error' && x.msg === 'audio connect: E_NOT_POSSIBLE');
-            assert.strictEqual(asked, 2, 'once more, not more');
+            assert.strictEqual(asked, 4, 'once per busy wait, not more');
             assert.strictEqual(d.state, 'error');
+            assert.strictEqual(ours().length, 0);
+            await idle();
+            refuse = 2; asked = 0; code = 'E_UNKNOWN';
+            c.send({ cmd: 'play', id: 'WP2AUDIO001', rect: '1280x720' });
+            await c.waitFor((x) => x.ev === 'error' && x.msg === 'audio connect: E_UNKNOWN');
+            assert.strictEqual(asked, 2, 'another failure: once more, not more');
+            assert.strictEqual(ours().length, 0);
+            await idle();
+            refuse = 99; asked = 0; code = 'E_NOT_POSSIBLE';   // stopped during the waits: nothing asked again
+            c.send({ cmd: 'play', id: 'WP2AUDIO001', rect: '1280x720' });
+            await waitUntil(() => asked === 1, 2000);
+            c.send({ cmd: 'stop' });
+            await sleep(250);
+            assert.strictEqual(asked, 1, 'stopped: not asked again');
             assert.strictEqual(ours().length, 0);
         } finally { undo(); }
         await idle();

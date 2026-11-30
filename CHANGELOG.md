@@ -11,6 +11,7 @@
 
 - After a pause, playing again could stay silent until you pressed play a second time. The car had kept RideTube's sound on a connection of its own that played nothing. The service now closes that connection and opens a new one. Seen in a log report from a car in Romania.
 - The first time shown for a new video no longer waits when the previous video ended a moment before.
+- A video could stop on "audio connect: E_NOT_POSSIBLE" while the car was still busy with the previous sound: the service asked twice, one second apart, then gave up. When the car refuses the sound this way, the service now asks again after 1, 2, 3 and 4 seconds (10 seconds in all) before it shows the error. Other audio errors still get one retry. Seen in log report CBF7LX and on our X5.
 
 ## App 0.7.0 and service 0.5.9
 
