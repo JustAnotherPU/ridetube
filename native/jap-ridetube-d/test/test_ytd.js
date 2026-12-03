@@ -1516,6 +1516,20 @@ async function main() {
         await stopIdle();
     });
 
+    await t('head: the car holds our sound (no times) when audio.m4a comes: same connection, setTime at where the times stopped', async () => {
+        const id = 'FFFFFFFFFHP';
+        await headPlay(id, 'hold');
+        tick(20000);
+        await sleep(3500); // no times: the car's player holds our file (a call); a playFile now waits there with its setTime
+        fs.writeFileSync(ctl, 'full');
+        await waitUntil(() => called('setTime').length === 1);
+        const at = called('setTime')[0].a.newTimeElapsed;
+        assert.ok(at >= 20000 && at < 20500, 'where the times stopped: ' + at);
+        assert.strictEqual(path.basename(called('playFile').slice(-1)[0].a.path), 'audio.m4a');
+        assert.strictEqual(called('connect').length, 1, 'one connection');
+        await stopIdle();
+    });
+
     await t('head: the full file\'s PLAY during the switch still arms its end -> ended', async () => {
         await headPlay('FFFFFFFFFH9', 'hold');
         tick(20000);

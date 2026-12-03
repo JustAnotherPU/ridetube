@@ -88,6 +88,7 @@ function defaults() {
         skip: ['sponsor', 'selfpromo', 'interaction', 'intro'], // SponsorBlock categories skipped (the play's own `skip` wins)
         sbCategories: ['sponsor', 'selfpromo', 'interaction', 'intro', 'outro', 'music_offtopic'], // looked up, sent in extras  // a prefetched stream lookup is used this long (ytfetch: 30 min, URLs: ~6 h)
         headMarginMs: 1500,  // on the head file: wait for audio.m4a this close to the head's end
+        tickGapMaxMs: 2000,  // no player time for longer = the car holds our sound: the clock stays where the times stopped
         audioRetryMs: 1000,  // the audio start (connect + playFile) failed: tried once more after this
         audioBusyWaitsMs: [1000, 2000, 3000, 4000],   // the car refused the route (E_NOT_POSSIBLE): asked again after each
         underrunWaitMs: 500, // the player ran dry (underrun): started again at the clock after this
@@ -3195,12 +3196,16 @@ Daemon.prototype.switchToFull = async function () {
     this.head = null;
     this.sawPlay = false;
     this.log('audio: head -> full at ' + this.elapsed);
+    // no times for a while = the car's player holds our sound (a call, a nav prompt): the file waits there and our
+    // setTime is kept for when the sound comes back, so the place is where the times stopped (sampled before the
+    // playFile, whose own reply can be slow while the times are dropped as the restart's)
+    const held = Date.now() - this.lastTickAt > this.opts.tickGapMaxMs;
     let target;
     try {
         await this.audio.replay(path.join(this.cur.dir, 'audio.m4a'));
         this.headFile = false;
         if (gen !== this.gen) return undefined;
-        target = this.elapsed + (Date.now() - this.lastTickAt);
+        target = held ? this.elapsed : this.elapsed + (Date.now() - this.lastTickAt);
         if (this.total) target = Math.min(target, Math.max(0, this.total - 1000));
         await this.audio.seek(target);
     } catch (e) {
