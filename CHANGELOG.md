@@ -1,17 +1,18 @@
 # Changelog
 
-## Next release (app)
+## App 0.7.1 and service 0.5.12
+
+Korean text on the car, a volume pill that follows the right output, and fewer silent or skipped starts.
 
 - **Fix: Korean titles and labels blank on the car** (the menus in the car's own list were Korean, the app's screens showed no Hangul at all; Latin text and numbers still drew). mgu-render keeps every app's glyph atlases in one shared texture of two 1024 x 4096 columns, and an atlas goes there whole: the Korean atlas (1024 x 2976) found no room once other atlases took more than 1120 rows of a column. A tall atlas now goes to the GPU in pieces of at most 512 rows (`fonts.piece`), each its own atlas, and `record.js` sends one glyph run per piece. The software path and measuring keep the whole atlas; short atlases are unchanged. (The same fix as the Korean edition of Spotify and appsKOR's kit.)
 - Tests: `test_runtime` (Korean text recorded in pieces of at most 512 rows, never the whole atlas, drawing the same pixels).
 - Only atlases taller than 2048 rows are split, so the Latin and Cyrillic atlases (1729 rows at most) still reach the GPU whole.
 - The volume pill follows the car's 0 to 100 volume of the main cabin output, and other outputs no longer move it. Thanks to @robertnisipeanu (#27).
 
-## Next release (service)
-
 - After a pause, playing again could stay silent until you pressed play a second time. The car had kept RideTube's sound on a connection of its own that played nothing. The service now closes that connection and opens a new one. Seen in a log report from a car in Romania.
 - The first time shown for a new video no longer waits when the previous video ended a moment before.
 - A video could stop on "audio connect: E_NOT_POSSIBLE" while the car was still busy with the previous sound: the service asked twice, one second apart, then gave up. When the car refuses the sound this way, the service now asks again after 1, 2, 3 and 4 seconds (10 seconds in all) before it shows the error. Other audio errors still get one retry. Seen in log report CBF7LX and on our X5.
+- If a phone call or a navigation prompt held RideTube's sound at the moment a new video's full audio finished downloading, the sound came back further on, skipping ahead by the time it had been held. It now comes back where it stopped.
 
 ## App 0.7.0 and service 0.5.9
 
