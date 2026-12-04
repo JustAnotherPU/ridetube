@@ -444,7 +444,7 @@ test('every catalog is offered in the Language setting', () => {
     const offered = spec.settings.find((s) => s.key === 'language').options.map((o) => o[0]);
     require('../runtime/i18n').languages().forEach((t) => assert.ok(offered.indexOf(t) >= 0, t + ' has no Language option'));
 });
-LATIN.forEach((tag) => test(tag + '.json: complete, the same placeholders, two plural forms, every letter drawn', () => {
+LATIN.forEach((tag) => test(tag + '.json: complete, the same placeholders, ' + (tag === 'pl' ? 'three' : 'two') + ' plural forms, every letter drawn', () => {
     const cat = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'runtime', 'locales', tag + '.json'), 'utf8'));
     const gone = Object.keys(cat).filter((k) => k.split('|').some((part) => RT_SOURCES.indexOf(part) < 0));
     assert.deepStrictEqual(gone, [], 'keys no source has');
@@ -453,7 +453,7 @@ LATIN.forEach((tag) => test(tag + '.json: complete, the same placeholders, two p
     const ph = (x) => (x.match(/\{\w+\}/g) || []).sort().join();
     Object.keys(cat).forEach((k) => {
         assert.ok(typeof cat[k] === 'string' && cat[k].trim(), 'a value: ' + k);
-        if (k.indexOf('|') >= 0) assert.strictEqual(cat[k].split('|').length, 2, k);
+        if (k.indexOf('|') >= 0) assert.strictEqual(cat[k].split('|').length, tag === 'pl' ? 3 : 2, k);   // Polish: one | few | many
         cat[k].split('|').forEach((v) => assert.strictEqual(ph(v), ph(k.split('|')[0]), 'the same {placeholders}: ' + k));
     });
     assert.ok(Object.keys(cat).filter((k) => cat[k] !== k).length > Object.keys(cat).length * 0.8, 'mostly translated');
