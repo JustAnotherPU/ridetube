@@ -10,7 +10,7 @@ log('argv ' + process.argv.slice(2).join(' '));
 let decoded = 0;
 console.log(JSON.stringify({ ev: 'ready', w: 1280, h: 720, fps: 30 }));
 setInterval(() => {
-    if (mode !== 'stall') decoded += 10;
+    if (mode !== 'stall' && mode !== 'codec') decoded += 10;   // a ytdec that cannot decode VP9 decodes nothing
     console.log(JSON.stringify({ ev: 'stats', decoded: decoded }));
 }, 200);
 if (mode === 'crash') setTimeout(() => process.exit(3), 200);

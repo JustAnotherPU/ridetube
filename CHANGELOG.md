@@ -1,5 +1,9 @@
 # Changelog
 
+## Next release (service)
+
+- A car that plays VP9 could switch to H.264 for good after one bad restart. Back from a long pause, the video decoder got no picture out of a video it had shown half an hour before, and the service took that as "this car can't decode VP9". It now does that only when the video never showed a frame on the car. Otherwise it restarts the decoder once, as for any other decoder failure. Seen in log report U8J9FH.
+
 ## App 0.7.1 and service 0.5.12
 
 Korean text on the car, a volume pill that follows the right output, and fewer silent or skipped starts.

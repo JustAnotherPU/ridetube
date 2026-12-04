@@ -1410,6 +1410,7 @@ function Daemon(o) {
     const codec = readJson(path.join(this.opts.stateDir, 'codec.json'));
     this.avc1Only = !!this.opts.h264Only || !!(codec && codec.avc1 === true);
     this.codecRetry = null; // the video last fetched again as H.264 after ytdec's exit 4 (once a video)
+    this.framesOf = null;   // the last video ytdec decoded frames of (its exit 4 then is no codec verdict)
     this.videoOn = true;
     this.paused = false;
     this.elapsed = 0;
@@ -3945,6 +3946,7 @@ Daemon.prototype.onYtdecLine = function (child, l) {
     if (m.ev === 'stats') {
         if (typeof m.decoded === 'number' && m.decoded !== this.lastDecoded) {
             this.lastDecoded = m.decoded;
+            if (m.decoded > 0 && this.cur) this.framesOf = this.cur.id;   // ytdec decoded this video here: VP9 works on this car
             this.lastProgress = Date.now(); this.played = 0;
         }
     } else if (m.ev === 'ready') {
@@ -3986,6 +3988,9 @@ Daemon.prototype.setAvc1 = function () {
 };
 Daemon.prototype.ytdecCodec = function (child) {
     if (child !== this.child) return undefined;
+    // U8J9FH: back from a 28-min pause, a new ytdec got no frame out of a video it had decoded half an hour before, and
+    // the car went H.264 for good: exit 4 on a video already decoded here is a death (restart once), not a codec verdict
+    if (this.cur && this.framesOf === this.cur.id) return this.ytdecDied(child, 'exit 4 on a video it decoded before');
     this.child = null;
     const c = this.cur;
     if (!this.ticking || !c) return undefined;

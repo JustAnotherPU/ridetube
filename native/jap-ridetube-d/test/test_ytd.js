@@ -4069,7 +4069,7 @@ async function main() {
     });
 
     await t('VP9: ytdec exit 4 -> fetched again with --avc1 where it was, once; the next video straight to --avc1; again: audio only', async () => {
-        fs.writeFileSync(ctl, ''); setMode('ok');
+        fs.writeFileSync(ctl, ''); setMode('stall');            // no frame decoded yet: VP9 never worked here
         const id = 'VP9CODEC001';
         await fetchPlay(id);
         assert.ok(fetchLog().argv.indexOf('--avc1') < 0);
@@ -4102,6 +4102,27 @@ async function main() {
         assert.ok(fetchLog().argv.indexOf('--avc1') > 0, fetchLog().argv.join(' '));
         await idle();
         noAvc1(d); d.codecRetry = null;
+    });
+
+    await t('U8J9FH: exit 4 on a video ytdec decoded before (back from a long pause): restarted once at the clock, VP9 kept, no codec.json', async () => {
+        fs.writeFileSync(ctl, ''); setMode('ok');
+        const cf = path.join(stateDir, 'codec.json');
+        try { fs.unlinkSync(cf); } catch (e) { /* none */ }
+        await fetchPlay('VP9DECODED1');
+        tick(5000); await sleep(500);                            // stats: frames of this video decoded here
+        assert.strictEqual(d.framesOf, 'VP9DECODED1');
+        c.clear(); logs.length = 0;
+        const pid = fetchLog().pid;
+        setMode('codec');
+        d.child.kill('SIGKILL');                                 // death 1, then the new ytdec: exit 4 (no frame out of it)
+        await waitUntil(() => logs.some((l) => /exit 4 on a video it decoded before/.test(l)), 4000);
+        await sleep(300);
+        assert.ok(!logs.some((l) => /H\.264 from now on/.test(l)), logs.join('\n'));
+        assert.strictEqual(d.avc1Only, false, 'VP9 kept');
+        assert.ok(!fs.existsSync(cf), 'no codec.json');
+        assert.strictEqual(fetchLog().pid, pid, 'not fetched again as H.264');
+        assert.strictEqual(d.state, 'playing', 'the sound plays on');
+        await idle();
     });
 
     await t('VP9: exit 4 before the first tick (a refused plugin): fetched again as H.264 at the place the play was resuming to', async () => {
