@@ -780,6 +780,28 @@ class Playable(unittest.TestCase):
         self.assertFalse(ytfetch.usable({'formats': [vp9, audio]}, avc1=True))
 
     @unittest.skipUnless(os.path.isfile(PYZ), 'no build/ytdlp.pyz')
+    def test_live_fails_before_any_stream_plan(self):
+        """DKSGFF: a live video went through the stream plan first (deepcopy: "cannot pickle 'generator'", a spill to
+        flash), then failed: now it fails with the live message and no spill"""
+        code = ('import sys, types; sys.path.insert(0, %r); import ytfetch\n'
+                'class Y:\n'
+                '    def __init__(self, *a, **k): pass\n'
+                '    def process_ie_result(self, *a, **k): raise TypeError("cannot pickle \'generator\' object")\n'
+                'ytfetch.load_ytdlp = lambda *a: types.SimpleNamespace(YoutubeDL=Y)\n'
+                'ytfetch.install_dns = lambda *a: None\n'
+                'ytfetch.extract = lambda *a, **k: {"id": "LIVEVIDEO01", "live_status": "is_live", "title": "t", "formats": []}\n'
+                'sys.exit(ytfetch.main(sys.argv[1:]))' % ROOT)
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        d = os.path.join(tmp, 'live')
+        os.makedirs(d)
+        r = subprocess.run([sys.executable, '-I', '-c', code, 'fetch', 'LIVEVIDEO01', d, '--cache-dir', tmp,
+                            '--lease', os.path.join(tmp, 'none.json'), '--stream', '60000,10000'],
+                           capture_output=True, text=True, timeout=30)
+        evs = [json.loads(l) for l in r.stdout.splitlines() if l.startswith('{')]
+        self.assertEqual([e['ev'] for e in evs if e['ev'] in ('spill', 'error')], ['error'], r.stdout + r.stderr)
+        self.assertEqual(evs[-1], {'ev': 'error', 'msg': "Live videos can't be played yet"})
+
     def test_video_pick_vp9_first_at_each_step(self):
         import types
         sys.modules.setdefault('certifi', types.SimpleNamespace(where=lambda: os.devnull, contents=lambda: ''))

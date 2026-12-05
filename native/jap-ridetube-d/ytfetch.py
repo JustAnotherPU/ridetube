@@ -1970,8 +1970,10 @@ def fetch(a):
         info = info or extract(yt_dlp, a, url)
     except Exception as e:  # noqa: BLE001 - any yt-dlp failure is reported to the daemon
         fail(clock_wrong(e) or bot_check(e) or f'extract: {e}')
-    plan = plan_stream(a, yt_dlp, url, yv, info) if a.stream else None
-    if a.video_only and not plan:
+    why = unplayable(info, a.avc1)
+    # (DKSGFF) no stream plan for a video that can't be played: a live one made it spill first ("cannot pickle 'generator'")
+    plan = plan_stream(a, yt_dlp, url, yv, info) if a.stream and not why else None
+    if a.video_only and not plan and not why:
         fail('video: cannot stream it again from there')   # (a restart: ytd.js plays on without the picture)
     if plan and looked_up:
         # this lookup, for a fetch that starts again at another point (a seek, a dropped link): --info, no 2.5 s lookup
@@ -1987,7 +1989,6 @@ def fetch(a):
         json.dump(meta, f)
     os.replace(os.path.join(a.dir, 'meta.json.tmp'), os.path.join(a.dir, 'meta.json'))
     emit(ev='meta', title=meta['title'], duration_s=meta['duration_s'], chapters=meta['chapters'])
-    why = unplayable(info, a.avc1)
     if why:
         fail(why)
     # the tags the car's player shows (title, channel, the thumbnail as cover): the cover fetched alongside, so

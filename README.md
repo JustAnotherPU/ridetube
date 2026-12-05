@@ -118,6 +118,7 @@ Thanks to everyone whose code is in RideTube:
 - @7amoody1985: streaming the playing video in a window that follows playback, and seeks and resumes that start where you are, from #20.
 - @jaimeen77-cmyk: the Korean translation, the Hangul font, and Korean text on the car's GPU (#28).
 - @robertnisipeanu: the volume pill on the car's 0 to 100 scale (#27).
+- @youuseph: the Polish translation (#31).
 
 
 ## License

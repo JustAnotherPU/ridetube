@@ -1,7 +1,12 @@
 # Changelog
 
+## Next release (app)
+
+- Polish in the Language setting, with Polish plurals (1 film, 2 filmy, 5 filmów). Thanks to @youuseph (#31).
+
 ## Next release (service)
 
+- A live video now gets "Live videos can't be played yet" straight away. Before, the service first tried to plan a stream for it, failed, and moved the video's folder to flash. Seen in log report DKSGFF.
 - A car that plays VP9 could switch to H.264 for good after one bad restart. Back from a long pause, the video decoder got no picture out of a video it had shown half an hour before, and the service took that as "this car can't decode VP9". It now does that only when the video never showed a frame on the car. Otherwise it restarts the decoder once, as for any other decoder failure. Seen in log report U8J9FH.
 
 ## App 0.7.1 and service 0.5.12
