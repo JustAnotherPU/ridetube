@@ -1,5 +1,9 @@
 # Changelog
 
+## TubeVPN 0.7.1 / service 0.6.5
+
+Based on upstream RideTube 0.7.1, including the updated player, comments and Ask panes, Korean support, volume display, audio reconnect fixes, and Polish localization. Retains the fork's VLESS REALITY TCP, gRPC and XHTTP, plus Hysteria 2 proxy profiles in the car and phone remote.
+
 ## App 0.7.1 and service 0.5.12
 
 Korean text on the car, a volume pill that follows the right output, and fewer silent or skipped starts.
