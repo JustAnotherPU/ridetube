@@ -532,7 +532,7 @@ function serve() {
                 let b = null;
                 try { b = JSON.parse(text); } catch (e) { /* below */ }
                 const uri = b && typeof b === 'object' && typeof b.uri === 'string' && b.uri.length <= 8192 ? b.uri.trim() : '';
-                if (!supportedProfileUri(uri)) { json(res, 400, { error: 'Paste a VLESS or Hysteria 2 profile' }); return; }
+                if (!supportedProfileUri(uri)) { json(res, 400, { error: 'Paste a valid VLESS or Hysteria 2 profile' }); return; }
                 ask({ cmd: 'import_vless', uri: uri }).then((m) => (m.ok ? json(res, 200, { ok: true, profile: m.profile }) : json(res, 422, { error: String(m.error || 'Profile was rejected') })), fail);
             });
         } else json(res, 405, { error: 'Not allowed' });
