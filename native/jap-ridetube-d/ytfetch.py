@@ -2280,7 +2280,7 @@ def check_json(a):
                  'YouTube returned a bot challenge' if blocked else f'watch page HTTP {status}; no bot challenge')
         except Exception as e:  # noqa: BLE001
             msg = bot_check(e) or _why(e)
-            line('youtube', False, t, 'YouTube request: ' + msg)
+            line('youtube', False, t, msg)
     print(json.dumps({'ev': 'done', 'ok': all(ok_all)}), flush=True)
     return 0 if all(ok_all) else 1
 
