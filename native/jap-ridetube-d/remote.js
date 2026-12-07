@@ -19,7 +19,7 @@
  *
  * remote.sock (the child is its only client): JSON lines, at most 4 KiB each.
  *   child -> root: search, play, status, list_vless, select_vless, import_vless.
- *   root -> child: one bounded JSON reply per rid; VLESS credentials are never returned to the phone.
+ *   root -> child: one bounded JSON reply per rid; Proxy credentials are never returned to the phone.
  *   Those three only: root checks the id (ID_RE) and the query again, and nothing else reaches it (never ctl.sock's
  *   commands: auth, sign_out, feed, positions, send_logs...).
  *
@@ -44,6 +44,7 @@
 const fs = require('fs');
 const os = require('os');
 const net = require('net');
+function supportedProfileUri(uri) { const s = String(uri).toLowerCase(); return s.indexOf('vless://') === 0 || s.indexOf('hysteria2://') === 0 || s.indexOf('hy2://') === 0; }
 const url = require('url');
 const path = require('path');
 const http = require('http');
@@ -310,25 +311,25 @@ Remote.prototype.onLine = function (r, c, line) {
     case 'list_vless': return reply({ profiles: this.h.listVless ? this.h.listVless() : [] });
     case 'select_vless': {
         if (typeof m.key !== 'string' || (m.key !== 'off' && !/^[0-9a-f]{16}$/.test(m.key))) return reply({ error: 'Invalid profile selection' });
-        try { return reply(this.h.selectVless ? this.h.selectVless(m.key) : { error: 'VLESS is unavailable' }); }
+        try { return reply(this.h.selectVless ? this.h.selectVless(m.key) : { error: 'Proxy is unavailable' }); }
         catch (e) { return reply({ error: String(e.message || 'Could not select profile').slice(0, 160) }); }
     }
     case 'import_vless': {
-        if (typeof m.uri !== 'string' || m.uri.length > 8192 || m.uri.slice(0, 8) !== 'vless://') return reply({ error: 'Paste a valid vless:// profile' });
+        if (typeof m.uri !== 'string' || m.uri.length > 8192 || !supportedProfileUri(m.uri)) return reply({ error: 'Paste a valid VLESS or Hysteria 2 profile' });
         if (r.imported >= 5) return reply({ error: 'Import limit reached: turn the phone page off and on' });
         const now = Date.now();
         if (now - r.importedAt < this.o.remoteActMs) return reply({ error: 'Too fast: wait a moment' });
         r.importedAt = now;
         try {
-            if (typeof this.h.importVless !== 'function') throw new Error('VLESS import is not available in this service version');
+            if (typeof this.h.importVless !== 'function') throw new Error('Proxy import is not available in this service version');
             const saved = this.h.importVless(m.uri);
             r.imported += 1;
             this.touch(r);
-            this.h.log('remote: VLESS profile imported (' + clip(saved.name || saved.server) + ')');
+            this.h.log('remote: proxy profile imported (' + clip(saved.name || saved.server) + ')');
             return reply({ ok: true, profile: saved.name || saved.server });
         } catch (e) {
-            this.h.log('remote: VLESS import rejected (' + clip(e.message) + ')');
-            return reply({ error: String(e.message || 'Invalid VLESS profile').slice(0, 160) });
+            this.h.log('remote: proxy profile import rejected (' + clip(e.message) + ')');
+            return reply({ error: String(e.message || 'Invalid proxy profile').slice(0, 160) });
         }
     }
     default:
@@ -531,7 +532,7 @@ function serve() {
                 let b = null;
                 try { b = JSON.parse(text); } catch (e) { /* below */ }
                 const uri = b && typeof b === 'object' && typeof b.uri === 'string' && b.uri.length <= 8192 ? b.uri.trim() : '';
-                if (uri.slice(0, 8) !== 'vless://') { json(res, 400, { error: 'Paste a vless:// profile link' }); return; }
+                if (!supportedProfileUri(uri)) { json(res, 400, { error: 'Paste a valid VLESS or Hysteria 2 profile' }); return; }
                 ask({ cmd: 'import_vless', uri: uri }).then((m) => (m.ok ? json(res, 200, { ok: true, profile: m.profile }) : json(res, 422, { error: String(m.error || 'Profile was rejected') })), fail);
             });
         } else json(res, 405, { error: 'Not allowed' });
