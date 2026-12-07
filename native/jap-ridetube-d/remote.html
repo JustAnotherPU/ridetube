@@ -43,14 +43,14 @@ select{font:inherit;color:var(--fg);background:var(--bg)}
     <p id="msg" role="status"></p>
   </form>
   <section class="card" id="vlessCard">
-    <label for="vlessProfile" data-t="Active proxy profile">Active VLESS profile</label>
+    <label for="vlessProfile" data-t="Active proxy profile">Active proxy profile</label>
     <select id="vlessProfile" ><option value="off">Proxy off</option></select>
     <button id="vlessApply" type="button" data-t="Use selected profile">Use selected profile</button>
     <p id="vlessSelectMsg" role="status"></p>
     <form id="vlessForm">
-      <label for="vless" data-t="Add a proxy profile">Add a VLESS profile</label>
+      <label for="vless" data-t="Add a proxy profile">Add a proxy profile</label>
       <textarea id="vless" maxlength="8192" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="vless://… or hysteria2://…"></textarea>
-      <button id="vlessSend" type="submit" data-t="Save proxy profile on the car">Save VLESS profile on the car</button>
+      <button id="vlessSend" type="submit" data-t="Save proxy profile on the car">Save proxy profile on the car</button>
       <p id="vlessMsg" role="status"></p>
     </form>
     <p class="hint" data-t="The profile is sent only to the car and stored locally. It is not uploaded to GitHub.">The profile is sent only to the car and stored locally. It is not uploaded to GitHub.</p>
@@ -128,7 +128,7 @@ function supportedProxyUri(uri) { var s = String(uri).toLowerCase(); return s.in
 function loadVless() {
   api('GET', '/api/vless/list').then(function (j) {
     var sel = $('vlessProfile'), old = sel.value; sel.innerHTML = '';
-    var off = document.createElement('option'); off.value = 'off'; off.textContent = T('VLESS off'); sel.appendChild(off);
+    var off = document.createElement('option'); off.value = 'off'; off.textContent = T('Proxy off'); sel.appendChild(off);
     (j.profiles || []).forEach(function (p) { var o = document.createElement('option'); o.value = p.key; o.textContent = String(p.name || 'Proxy') + (p.active ? T(p.ready ? ' (active · proxy ready)' : ' (active · connecting)') : ''); sel.appendChild(o); if (p.active) sel.value = p.key; });
     if (sel.value === 'off' && old !== 'off' && Array.prototype.some.call(sel.options, function (o) { return o.value === old; })) sel.value = old;
   }).catch(function () {});
