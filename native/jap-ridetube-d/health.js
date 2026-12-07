@@ -12,14 +12,14 @@ const cp = require('child_process');
 const readline = require('readline');
 
 // the keys, in the order a report lists them (the app's page keys its rows by name)
-const KEYS = ['service', 'node', 'node22', 'python', 'ytdlp', 'uid', 'lease', 'dns', 'proxy', 'tls', 'youtube', 'free', 'audio', 'socket'];
+const KEYS = ['service', 'node', 'node22', 'python', 'ytdlp', 'uid', 'lease', 'dns', 'tls', 'free', 'audio', 'socket'];
 const FLOOR = 256 << 20;    // ytfetch.py's MIN_FREE: a fetch stops when less is left on the cache's file system
-const BUDGET_MS = 22000;     // the whole run (opts.healthMs overrides it); a local probe gets 3 s of it at most
+const BUDGET_MS = 8000;     // the whole run (opts.healthMs overrides it); a local probe gets 3 s of it at most
 const TEXT_MAX = 120;
 // what ytfetch.py check --json may say in "info" (its _why): anything else shows as "failed"
 const PHRASES = ['loaded', 'resolved', 'no uplink lease', 'skipped: no DNS', 'looked up by the proxy', 'proxy setting wrong', 'proxy failed', 'name not resolved', 'timed out', 'certificate not trusted',
-    'TLS error', 'connection refused', 'connection reset', 'network unreachable', 'no route to host', 'not found', 'failed', 'proxy exit IP verified (address hidden)', 'VLESS/Store proxy is not active', 'YouTube returned a bot challenge'];
-const phrase = (x) => (PHRASES.indexOf(x) >= 0 || /^(HTTP \d{3}|wrong clock: \d{4}-\d\d-\d\d|watch page HTTP \d{3}; no bot challenge|YouTube request: (?:YouTube is blocking this connection as a bot.*|HTTP \d{3}|proxy failed|name not resolved|timed out|TLS error|certificate not trusted|network unreachable|no route to host|connection refused|connection reset|failed))$/.test(x) ? x : 'failed');
+    'TLS error', 'connection refused', 'connection reset', 'network unreachable', 'no route to host', 'not found', 'failed'];
+const phrase = (x) => (PHRASES.indexOf(x) >= 0 || /^(HTTP \d{3}|wrong clock: \d{4}-\d\d-\d\d)$/.test(x) ? x : 'failed');
 
 function clean(s) {
     return String(s).replace(/[^\x20-\x7e]+/g, ' ')
@@ -55,7 +55,8 @@ function fetcherCheck(d, ms, put) {
     return new Promise(function (resolve, reject) {
         const clk = d.certTime();
         const px = !!d.proxySetting();   // set (or wrong) in the Store, and on in RideTube: the rows say so
-        const child = d.spawnFetchUid(d.opts.fetcher, ['check', '--json', '--cache-dir', d.opts.cacheDir, '--lease', d.opts.leaseFile].concat(clk ? ['--no-cert-time'] : []));
+        const pyz = d.pyzArgs();   // the yt-dlp the fetches load (an update), not always the service's own
+        const child = d.spawnFetchUid(d.opts.fetcher, ['check', '--json', '--cache-dir', d.opts.cacheDir, '--lease', d.opts.leaseFile].concat(clk ? ['--no-cert-time'] : [], pyz));
         let size = 0, lastErr = '', done = false;
         const kill = function () { try { child.kill('SIGKILL'); } catch (e) { /* gone */ } };
         const t = setTimeout(function () { kill(); reject(new Error('no answer in ' + Math.round(ms / 100) / 10 + ' s')); }, ms);
@@ -70,14 +71,10 @@ function fetcherCheck(d, ms, put) {
             const ok = o.ok === true, info = phrase(o.info);
             if (o.name === 'ytdlp') {
                 const v = /^[\w.+-]{1,32}$/.test(String(o.version)) ? String(o.version) : null;
-                put('ytdlp', ok && !!v, ok && v ? 'yt-dlp ' + v + ' (bundled)' : 'yt-dlp does not load: ' + info);
+                put('ytdlp', ok && !!v, ok && v ? 'yt-dlp ' + v + (pyz.length ? ' (updated)' : ' (bundled)') : 'yt-dlp does not load: ' + info);
             } else if (o.name === 'dns') {
                 put('dns', ok, info === 'looked up by the proxy' && ok ? 'youtube.com is looked up by the Store\'s proxy'
                     : ok ? 'youtube.com resolves through the uplink DNS' : 'DNS for youtube.com: ' + info + (px ? ' (the Store\'s proxy)' : ''));
-            } else if (o.name === 'proxy') {
-                put('proxy', ok, info);
-            } else if (o.name === 'youtube') {
-                put('youtube', ok, info);
             } else if (o.name === 'tls') {
                 put('tls', ok, (!ok ? 'no TLS to youtube.com: ' + info : clk ? 'TLS to youtube.com works with the certificate date check skipped: wrong clock (' + clk + ')' : 'TLS to youtube.com works')
                     + (px ? ' (through the Store\'s proxy)' : ''));
@@ -110,7 +107,7 @@ function probes(d, version, ms, budget) {
             return first(o.fetcher[0], ['--version'], ms).then(function (ls) { put('python', true, 'mgu-python: ' + clean(ls[0]).slice(0, 40)); },
                 function (e) { put('python', false, 'mgu-python ' + e.message); });
         }],
-        [['ytdlp', 'dns', 'proxy', 'tls', 'youtube'], function (put) { return fetcherCheck(d, budget, put); }],
+        [['ytdlp', 'dns', 'tls'], function (put) { return fetcherCheck(d, budget, put); }],
         [['uid'], function (put) {
             try { put('uid', true, 'internet uid ' + d.uid()); } catch (e) { put('uid', false, e.message); }
         }],
