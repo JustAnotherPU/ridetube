@@ -48,7 +48,7 @@ the car, over the car's own internet connection:
 - **Health check** (in the menu) checks the service and its tools, the internet connection, free space and the
   car's audio service, one row per check.
 
-## Requirements
+## Proxy profiles\n\nThe phone remote can import VLESS Reality profiles over TCP with Vision, gRPC, or XHTTP, and Hysteria 2 profiles using TLS and ALPN h3. RideTube routes only its own network requests through the selected profile; other car applications and system network settings are unchanged. Profiles are stored locally on the car.\n\n## Requirements
 
 - A BMW with iDrive 7 (MGU, `ID7`) and the [MGU Store](https://github.com/robertnisipeanu/mgu-store) installed.
 - The car online through the Store's uplink (`mgu-uplink`).
