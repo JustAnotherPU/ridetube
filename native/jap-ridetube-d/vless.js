@@ -73,7 +73,7 @@ function parseVless(uri, u) {
     if (network === 'splithttp') network = 'xhttp';
     if (['tcp', 'grpc', 'xhttp'].indexOf(network) < 0) throw new Error('supported VLESS transports are TCP, gRPC and XHTTP');
     const flow = one(q, 'flow', false);
-    if (network === 'tcp' && flow !== 'xtls-rprx-vision') throw new Error('TCP REALITY requires flow=xtls-rprx-vision');
+    if (network === 'tcp' && flow !== 'xtls-rprx-vision') throw new Error('missing flow: TCP REALITY requires xtls-rprx-vision');
     if (network !== 'tcp' && flow) throw new Error('VLESS flow is supported only over TCP');
     const serverName = one(q, 'sni', true);
     const publicKey = one(q, 'pbk', true);
@@ -121,7 +121,7 @@ function parseUri(uri) {
     try { u = url.parse(uri, true); } catch (e) { throw new Error('invalid proxy URI'); }
     if (u.protocol === 'vless:') return parseVless(uri, u);
     if (u.protocol === 'hysteria2:' || u.protocol === 'hy2:') return parseHysteria2(uri, u);
-    throw new Error('supported profiles start with vless://, hysteria2:// or hy2://');
+    throw new Error('expected vless or hysteria2 URI');
 }
 function inbound(socksPort) {
     socksPort = socksPort || 10808;
