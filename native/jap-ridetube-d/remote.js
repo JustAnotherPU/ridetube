@@ -56,6 +56,7 @@ const TOKEN_RE = /^Bearer ([0-9a-f]{32})$/;
 const IFACE_RE = /^[A-Za-z0-9_.-]{1,15}$/;
 const Q_MAX = 200, TEXT_MAX = 2048, BODY_MAX = 16 * 1024, LINE_MAX = 4096, FAIL_MAX = 10;
 const ASK_MS = 5000;
+function supportedProfileUri(uri) { const s = String(uri).toLowerCase(); return s.indexOf('vless://') === 0 || s.indexOf('hysteria2://') === 0 || s.indexOf('hy2://') === 0; }
 const LANGS = ['en', 'fr', 'nl', 'de', 'es', 'it', 'pt', 'ru', 'zh-CN'];   // RideTube's languages (the app's catalogs)
 // the hosts a pasted link may name, and the paths that carry a video id
 const HOSTS = ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be', 'www.youtube-nocookie.com', 'youtube-nocookie.com'];
@@ -314,7 +315,7 @@ Remote.prototype.onLine = function (r, c, line) {
         catch (e) { return reply({ error: String(e.message || 'Could not select profile').slice(0, 160) }); }
     }
     case 'import_vless': {
-        if (typeof m.uri !== 'string' || m.uri.length > 8192 || m.uri.slice(0, 8) !== 'vless://') return reply({ error: 'Paste a valid vless:// profile' });
+        if (typeof m.uri !== 'string' || m.uri.length > 8192 || !supportedProfileUri(m.uri)) return reply({ error: 'Paste a valid VLESS or Hysteria 2 profile' });
         if (r.imported >= 5) return reply({ error: 'Import limit reached: turn the phone page off and on' });
         const now = Date.now();
         if (now - r.importedAt < this.o.remoteActMs) return reply({ error: 'Too fast: wait a moment' });
@@ -531,7 +532,7 @@ function serve() {
                 let b = null;
                 try { b = JSON.parse(text); } catch (e) { /* below */ }
                 const uri = b && typeof b === 'object' && typeof b.uri === 'string' && b.uri.length <= 8192 ? b.uri.trim() : '';
-                if (uri.slice(0, 8) !== 'vless://') { json(res, 400, { error: 'Paste a vless:// profile link' }); return; }
+                if (!supportedProfileUri(uri)) { json(res, 400, { error: 'Paste a VLESS or Hysteria 2 profile' }); return; }
                 ask({ cmd: 'import_vless', uri: uri }).then((m) => (m.ok ? json(res, 200, { ok: true, profile: m.profile }) : json(res, 422, { error: String(m.error || 'Profile was rejected') })), fail);
             });
         } else json(res, 405, { error: 'Not allowed' });
