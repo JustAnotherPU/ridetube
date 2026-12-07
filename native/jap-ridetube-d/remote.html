@@ -43,14 +43,14 @@ select{font:inherit;color:var(--fg);background:var(--bg)}
     <p id="msg" role="status"></p>
   </form>
   <section class="card" id="vlessCard">
-    <label for="vlessProfile" data-t="Active VLESS profile">Active VLESS profile</label>
-    <select id="vlessProfile" ><option value="off">VLESS off</option></select>
+    <label for="vlessProfile" data-t="Active proxy profile">Active VLESS profile</label>
+    <select id="vlessProfile" ><option value="off">Proxy off</option></select>
     <button id="vlessApply" type="button" data-t="Use selected profile">Use selected profile</button>
     <p id="vlessSelectMsg" role="status"></p>
     <form id="vlessForm">
-      <label for="vless" data-t="Add a VLESS profile">Add a VLESS profile</label>
-      <textarea id="vless" maxlength="8192" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="vless://…"></textarea>
-      <button id="vlessSend" type="submit" data-t="Save VLESS profile on the car">Save VLESS profile on the car</button>
+      <label for="vless" data-t="Add a proxy profile">Add a VLESS profile</label>
+      <textarea id="vless" maxlength="8192" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="vless://… or hysteria2://…"></textarea>
+      <button id="vlessSend" type="submit" data-t="Save proxy profile on the car">Save VLESS profile on the car</button>
       <p id="vlessMsg" role="status"></p>
     </form>
     <p class="hint" data-t="The profile is sent only to the car and stored locally. It is not uploaded to GitHub.">The profile is sent only to the car and stored locally. It is not uploaded to GitHub.</p>
@@ -124,11 +124,12 @@ $('form').onsubmit = function (ev) {
     setTimeout(status, 1500);
   }, function (e) { if (e.message) { say(T(e.message), true); } }).then(function () { $('send').disabled = false; });
 };
+function supportedProxyUri(uri) { var s = String(uri).toLowerCase(); return s.indexOf('vless://') === 0 || s.indexOf('hysteria2://') === 0 || s.indexOf('hy2://') === 0; }
 function loadVless() {
   api('GET', '/api/vless/list').then(function (j) {
     var sel = $('vlessProfile'), old = sel.value; sel.innerHTML = '';
     var off = document.createElement('option'); off.value = 'off'; off.textContent = T('VLESS off'); sel.appendChild(off);
-    (j.profiles || []).forEach(function (p) { var o = document.createElement('option'); o.value = p.key; o.textContent = String(p.name || 'VLESS') + (p.active ? T(p.ready ? ' (active · proxy ready)' : ' (active · connecting)') : ''); sel.appendChild(o); if (p.active) sel.value = p.key; });
+    (j.profiles || []).forEach(function (p) { var o = document.createElement('option'); o.value = p.key; o.textContent = String(p.name || 'Proxy') + (p.active ? T(p.ready ? ' (active · proxy ready)' : ' (active · connecting)') : ''); sel.appendChild(o); if (p.active) sel.value = p.key; });
     if (sel.value === 'off' && old !== 'off' && Array.prototype.some.call(sel.options, function (o) { return o.value === old; })) sel.value = old;
   }).catch(function () {});
 }
@@ -142,10 +143,10 @@ $('vlessApply').onclick = function () {
 $('vlessForm').onsubmit = function (ev) {
   ev.preventDefault();
   var uri = $('vless').value.trim();
-  if (!/^vless:\/\//i.test(uri)) { $('vlessMsg').textContent = T('Paste a vless:// profile link'); $('vlessMsg').className = 'bad'; return; }
+  if (!supportedProxyUri(uri)) { $('vlessMsg').textContent = T('Paste a proxy profile link'); $('vlessMsg').className = 'bad'; return; }
   $('vlessSend').disabled = true; $('vlessMsg').textContent = '';
   api('POST', '/api/vless', { uri: uri }).then(function (j) {
-    $('vlessMsg').textContent = T('Saved on the car: ') + String(j.profile || 'VLESS profile');
+    $('vlessMsg').textContent = T('Saved on the car: ') + String(j.profile || 'Proxy profile');
     $('vlessMsg').className = ''; $('vless').value = ''; loadVless();
   }, function (e) { if (e.message) { $('vlessMsg').textContent = T(e.message); $('vlessMsg').className = 'bad'; } })
     .then(function () { $('vlessSend').disabled = false; });
