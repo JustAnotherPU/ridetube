@@ -43,7 +43,7 @@
     "Proxy import is not available in this service version": "L'importation de proxy n'est pas disponible dans cette version du service",
     "Proxy selected. Connecting...": "Proxy sélectionné. Connexion...",
     "Proxy disabled": "Proxy désactivé",
-    "Proxy": "Proxy",
+    "Proxy": "Proxy réseau",
     "Proxy profile": "Profil proxy"
   },
   "nl": {
@@ -90,7 +90,7 @@
     "Proxy import is not available in this service version": "Proxy-import is niet beschikbaar in deze serviceversie",
     "Proxy selected. Connecting...": "Proxy geselecteerd. Verbinden...",
     "Proxy disabled": "Proxy uitgeschakeld",
-    "Proxy": "Proxy",
+    "Proxy": "Proxyprofiel",
     "Proxy profile": "Proxy-profiel"
   },
   "de": {
@@ -137,7 +137,7 @@
     "Proxy import is not available in this service version": "Proxy-Import ist in dieser Dienstversion nicht verfügbar",
     "Proxy selected. Connecting...": "Proxy ausgewählt. Verbindung wird hergestellt...",
     "Proxy disabled": "Proxy deaktiviert",
-    "Proxy": "Proxy",
+    "Proxy": "Proxy-Verbindung",
     "Proxy profile": "Proxy-Profil"
   },
   "es": {
@@ -184,7 +184,7 @@
     "Proxy import is not available in this service version": "La importación de proxy no está disponible en esta versión del servicio",
     "Proxy selected. Connecting...": "Proxy seleccionado. Conectando...",
     "Proxy disabled": "Proxy desactivado",
-    "Proxy": "Proxy",
+    "Proxy": "Proxy de red",
     "Proxy profile": "Perfil de proxy"
   },
   "it": {
@@ -231,7 +231,7 @@
     "Proxy import is not available in this service version": "L'importazione proxy non è disponibile in questa versione del servizio",
     "Proxy selected. Connecting...": "Proxy selezionato. Connessione...",
     "Proxy disabled": "Proxy disattivato",
-    "Proxy": "Proxy",
+    "Proxy": "Proxy di rete",
     "Proxy profile": "Profilo proxy"
   },
   "pt": {
@@ -278,7 +278,7 @@
     "Proxy import is not available in this service version": "A importação de proxy não está disponível nesta versão do serviço",
     "Proxy selected. Connecting...": "Proxy selecionado. A ligar...",
     "Proxy disabled": "Proxy desativado",
-    "Proxy": "Proxy",
+    "Proxy": "Proxy de rede",
     "Proxy profile": "Perfil de proxy"
   },
   "ru": {
