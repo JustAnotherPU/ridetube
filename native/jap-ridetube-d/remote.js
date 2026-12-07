@@ -44,7 +44,6 @@
 const fs = require('fs');
 const os = require('os');
 const net = require('net');
-function supportedProfileUri(uri) { const s = String(uri).toLowerCase(); return s.indexOf('vless://') === 0 || s.indexOf('hysteria2://') === 0 || s.indexOf('hy2://') === 0; }
 const url = require('url');
 const path = require('path');
 const http = require('http');
@@ -57,6 +56,7 @@ const TOKEN_RE = /^Bearer ([0-9a-f]{32})$/;
 const IFACE_RE = /^[A-Za-z0-9_.-]{1,15}$/;
 const Q_MAX = 200, TEXT_MAX = 2048, BODY_MAX = 16 * 1024, LINE_MAX = 4096, FAIL_MAX = 10;
 const ASK_MS = 5000;
+function supportedProfileUri(uri) { const s = String(uri).toLowerCase(); return s.indexOf('vless://') === 0 || s.indexOf('hysteria2://') === 0 || s.indexOf('hy2://') === 0; }
 const LANGS = ['en', 'fr', 'nl', 'de', 'es', 'it', 'pt', 'ru', 'zh-CN'];   // RideTube's languages (the app's catalogs)
 // the hosts a pasted link may name, and the paths that carry a video id
 const HOSTS = ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be', 'www.youtube-nocookie.com', 'youtube-nocookie.com'];
