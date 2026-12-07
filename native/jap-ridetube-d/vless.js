@@ -56,9 +56,9 @@ function parseXhttpExtra(raw) {
     });
     return value;
 }
-function serverParts(u) {
-    if (!u.hostname || !u.port || (u.pathname && u.pathname !== '/')) throw new Error('expected a profile with host:port');
-    const port = Number(u.port);
+function serverParts(u, defaultPort) {
+    if (!u.hostname || (!u.port && !defaultPort) || (u.pathname && u.pathname !== '/')) throw new Error('expected a profile with host:port');
+    const port = Number(u.port || defaultPort);
     if (!(port > 0 && port < 65536)) throw new Error('invalid server port');
     return { address: u.hostname, port: port };
 }
@@ -74,7 +74,7 @@ function parseVless(uri, u) {
     if (['tcp', 'grpc', 'xhttp'].indexOf(network) < 0) throw new Error('supported VLESS transports are TCP, gRPC and XHTTP');
     const flow = one(q, 'flow', false);
     if (network === 'tcp' && flow !== 'xtls-rprx-vision') throw new Error('TCP REALITY requires flow=xtls-rprx-vision');
-    if (network !== 'tcp' && flow && flow !== 'xtls-rprx-vision') throw new Error('unsupported VLESS flow');
+    if (network !== 'tcp' && flow) throw new Error('VLESS flow is supported only over TCP');
     const serverName = one(q, 'sni', true);
     const publicKey = one(q, 'pbk', true);
     const shortId = one(q, 'sid', true);
@@ -101,7 +101,7 @@ function parseVless(uri, u) {
     return profile;
 }
 function parseHysteria2(uri, u) {
-    const server = serverParts(u);
+    const server = serverParts(u, 443);
     let auth;
     try { auth = decodeURIComponent(u.auth || ''); } catch (e) { throw new Error('invalid Hysteria 2 password encoding'); }
     if (!auth || auth.length > 1024) throw new Error('Hysteria 2 password is missing or too long');
@@ -132,9 +132,10 @@ function inbound(socksPort) {
     };
 }
 function makeConfig(profile, socksPort) {
-    if (!profile || !profile.address || !profile.protocol) throw new Error('profile required');
+    if (!profile || !profile.address) throw new Error('profile required');
+    const protocol = profile.protocol || 'vless';   // profiles created before the Xray import feature have no protocol field
     const config = { log: { loglevel: 'warning' }, inbounds: [inbound(socksPort)], outbounds: [] };
-    if (profile.protocol === 'hysteria2') {
+    if (protocol === 'hysteria2') {
         config.outbounds.push({
             protocol: 'hysteria', tag: 'ridetube-hysteria2',
             settings: { version: 2, address: profile.address, port: profile.port },
@@ -146,7 +147,7 @@ function makeConfig(profile, socksPort) {
         });
         return config;
     }
-    if (profile.protocol !== 'vless') throw new Error('unsupported proxy protocol');
+    if (protocol !== 'vless') throw new Error('unsupported proxy protocol');
     const reality = { serverName: profile.serverName, fingerprint: profile.fingerprint, publicKey: profile.publicKey, shortId: profile.shortId };
     if (profile.spiderX) reality.spiderX = profile.spiderX;
     const stream = { network: profile.network || 'tcp', security: 'reality', realitySettings: reality };
