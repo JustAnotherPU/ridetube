@@ -2,7 +2,7 @@
   "id": "jap_ridetube",
   "title": "RideTube",
   "description": "Video in the car: an unofficial client for YouTube. Your Home, Subscriptions, Watch later, History and playlists (signed in on the car), search, channels and chapters; the sound through the car's media player, the picture only while parked (a podcast view while driving). Needs the jap-ridetube-d tool.",
-  "version": "0.6.10",
+  "version": "0.7.1",
   "license": "GPL-3.0-or-later",
   "vendor": "custom",
   "loggingId": "OAA6",
@@ -28,11 +28,14 @@
     "org.genivi.am.commandinterface.CommandControl": {
       "_instances": "1",
       "_methods": [
-        "getListMainSinks"
+        "getListMainSinks",
+        "getListMainSinkSoundProperties"
       ],
       "_broadcasts": [
         "volumeChanged",
-        "sinkMuteStateChanged"
+        "sinkMuteStateChanged",
+        "mainSinkSoundPropertyChanged",
+        "sinkNotification"
       ]
     }
   },
@@ -92,6 +95,11 @@
           "button",
           "BTN_CLOSE",
           "Close video"
+        ],
+        [
+          "button",
+          "BTN_REPEAT",
+          "Repeat off"
         ],
         [
           "button",
@@ -175,6 +183,16 @@
         ],
         [
           "button",
+          "BTN_LOGS",
+          "Send logs to the developer"
+        ],
+        [
+          "text",
+          "MAIN_SB",
+          "Skip data: SponsorBlock (sponsor.ajay.app), CC BY-NC-SA 4.0"
+        ],
+        [
+          "button",
           "BTN_VLESS",
           "VLESS proxy"
         ],
@@ -232,16 +250,6 @@
           "button",
           "BTN_VLESS_OFF",
           "VLESS off"
-        ],
-        [
-          "button",
-          "BTN_LOGS",
-          "Send logs to the developer"
-        ],
-        [
-          "text",
-          "MAIN_SB",
-          "Skip data: SponsorBlock (sponsor.ajay.app), CC BY-NC-SA 4.0"
         ]
       ]
     }
@@ -286,12 +294,20 @@
           "Português"
         ],
         [
+          "pl",
+          "Polski"
+        ],
+        [
           "ru",
           "Русский"
         ],
         [
           "zh-CN",
           "中文"
+        ],
+        [
+          "ko",
+          "한국어"
         ]
       ]
     },
@@ -325,6 +341,12 @@
           "360p (least data)"
         ]
       ]
+    },
+    {
+      "key": "repeat",
+      "label": "Repeat: play the video again when it ends",
+      "type": "bool",
+      "default": false
     },
     {
       "key": "video_driving",
