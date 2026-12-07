@@ -2117,9 +2117,12 @@ Daemon.prototype.listVless = function () {
 Daemon.prototype.importVless = function (uri) {
     // The phone page runs unprivileged; only this root-side hook parses and writes credentials.
     const parsed = require('./vless.js').parseUri(uri);
-    const key = crypto.createHash('sha256').update(JSON.stringify(parsed)).digest('hex').slice(0, 16);
+    const existing = this.vlessProfiles();
+    const same = existing.filter((p) => Object.keys(parsed).every((k) => JSON.stringify(p[k]) === JSON.stringify(parsed[k])))[0];
+    // Never derive a phone-visible profile key from a password or UUID: that would expose a verifier for offline guessing.
+    const key = same ? same.key : crypto.randomBytes(8).toString('hex');
     const file = path.join(this.opts.stateDir, 'vless-profiles.json');
-    const profiles = this.vlessProfiles().filter((p) => p.key !== key);
+    const profiles = existing.filter((p) => p.key !== key);
     const protocolName = parsed.protocol === 'hysteria2' ? 'Hysteria 2' : 'VLESS';
     const profileName = protocolName + ' · ' + parsed.address + ':' + parsed.port;
     profiles.push(Object.assign({ key: key, name: profileName, addedAt: new Date().toISOString() }, parsed));
