@@ -13,7 +13,7 @@ function parseRangeList(value, key) {
     if (!Array.isArray(value) || !value.length) throw new Error('invalid ' + key);
     return value.map(function (v) {
         v = String(v);
-        if (!/^\\d+(?:-\\d+)?$/.test(v)) throw new Error('invalid ' + key);
+        if (!/^\d+(?:-\d+)?$/.test(v)) throw new Error('invalid ' + key);
         const p = v.split('-').map(Number);
         if (p[0] < 1 || (p.length === 2 && p[1] < p[0]) || p[p.length - 1] > 16384) throw new Error('invalid ' + key);
         return v;
@@ -23,7 +23,7 @@ function parseRangeListAllowZero(value, key) {
     if (!Array.isArray(value) || !value.length) throw new Error('invalid ' + key);
     return value.map(function (v) {
         v = String(v);
-        if (!/^\\d+(?:-\\d+)?$/.test(v)) throw new Error('invalid ' + key);
+        if (!/^\d+(?:-\d+)?$/.test(v)) throw new Error('invalid ' + key);
         const p = v.split('-').map(Number);
         if (p[0] < 0 || p[p.length - 1] > 10000 || (p.length === 2 && p[1] < p[0])) throw new Error('invalid ' + key);
         return v;
@@ -42,7 +42,7 @@ const XHTTP_EXTRA_KEYS = [
     'xPaddingBytes', 'xPaddingObfsMode', 'xPaddingKey', 'xPaddingHeader', 'xPaddingPlacement', 'xPaddingMethod',
     'uplinkHTTPMethod', 'sessionIDPlacement', 'sessionIDKey', 'sessionIDTable', 'sessionIDLength',
     'seqPlacement', 'seqKey', 'uplinkDataPlacement', 'uplinkDataKey', 'uplinkChunkSize',
-    'noGRPCHeader', 'noSSEHeader', 'scMaxEachPostBytes', 'scMinPostsIntervalMs', 'scMaxBufferedPosts',
+    'noGRPCHeader', 'noSSEHeader', 'scMaxEachPostBytes', 'scMaxConcurrentPosts', 'scMinPostsIntervalMs', 'scMaxBufferedPosts',
     'scStreamUpServerSecs', 'serverMaxHeaderBytes', 'xmux', 'downloadSettings', 'h2Params'
 ];
 function parseXhttpExtra(raw) {
@@ -116,7 +116,7 @@ function parseHysteria2(uri, u) {
     return { protocol: 'hysteria2', network: 'hysteria', address: server.address, port: server.port, auth: auth, serverName: serverName, alpn: protocols };
 }
 function parseUri(uri) {
-    if (typeof uri !== 'string' || uri.length > 8192 || /[\\x00-\\x20\\x7f]/.test(uri)) throw new Error('invalid proxy URI');
+    if (typeof uri !== 'string' || uri.length > 8192 || /[\x00-\x20\x7f]/.test(uri)) throw new Error('invalid proxy URI');
     let u;
     try { u = url.parse(uri, true); } catch (e) { throw new Error('invalid proxy URI'); }
     if (u.protocol === 'vless:') return parseVless(uri, u);
