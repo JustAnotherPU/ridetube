@@ -1488,9 +1488,9 @@ Daemon.prototype.spawnFetchUid = function (cmd, args, stdin) {
 // unless the app's switch is off: then direct, whatever the Store holds.
 Daemon.prototype.proxySetting = function () {
     if (this.vlessKey) {
-        const s = this.xrayReady ? { proxy: proxy.parse('socks5://127.0.0.1:' + this.opts.xrayPort) } : { error: 'VLESS proxy is starting or unavailable' };
+        const s = this.xrayReady ? { proxy: proxy.parse('socks5://127.0.0.1:' + this.opts.xrayPort) } : { error: 'proxy is starting or unavailable' };
         const key = JSON.stringify(proxy.toEnv(s));
-        if (key !== this.proxyKey) { if (this.proxyKey !== undefined) this.dropSpare(); this.proxyKey = key; this.log('network: ' + (s.error || 'through RideTube VLESS (local SOCKS5)')); }
+        if (key !== this.proxyKey) { if (this.proxyKey !== undefined) this.dropSpare(); this.proxyKey = key; this.log('network: ' + (s.error || 'through RideTube proxy (local SOCKS5)')); }
         return s;
     }
     const raw = proxy.readSetting(this.opts.storeConf), s = this.proxyMode() === 'off' ? null : raw;
@@ -2120,8 +2120,10 @@ Daemon.prototype.importVless = function (uri) {
     const key = crypto.createHash('sha256').update(JSON.stringify(parsed)).digest('hex').slice(0, 16);
     const file = path.join(this.opts.stateDir, 'vless-profiles.json');
     const profiles = this.vlessProfiles().filter((p) => p.key !== key);
-    profiles.push(Object.assign({ key: key, name: parsed.address + ':' + parsed.port, addedAt: new Date().toISOString() }, parsed));
-    if (profiles.length > 10) throw new Error('At most 10 VLESS profiles can be stored');
+    const protocolName = parsed.protocol === 'hysteria2' ? 'Hysteria 2' : 'VLESS';
+    const profileName = protocolName + ' · ' + parsed.address + ':' + parsed.port;
+    profiles.push(Object.assign({ key: key, name: profileName, addedAt: new Date().toISOString() }, parsed));
+    if (profiles.length > 10) throw new Error('At most 10 proxy profiles can be stored');
     mkdirp(this.opts.stateDir);
     const tmp = file + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(profiles) + '\n', { mode: 0o600 });
@@ -2129,10 +2131,10 @@ Daemon.prototype.importVless = function (uri) {
     fs.renameSync(tmp, file);
     fs.chmodSync(file, 0o600);
     this.selectVless(key);
-    return { key: key, name: parsed.address + ':' + parsed.port, server: parsed.address, port: parsed.port };
+    return { key: key, name: profileName, server: parsed.address, port: parsed.port };
 };
 Daemon.prototype.selectVless = function (key) {
-    if (key !== 'off' && !this.vlessProfiles().some((p) => p.key === key)) throw new Error('VLESS profile not found');
+    if (key !== 'off' && !this.vlessProfiles().some((p) => p.key === key)) throw new Error('proxy profile not found');
     const next = key === 'off' ? null : key;
     if (next === this.vlessKey) {
         if (next && !this.xrayReady) this.startXray().catch((e) => this.log('VLESS: start failed (' + e.message + ')'));
