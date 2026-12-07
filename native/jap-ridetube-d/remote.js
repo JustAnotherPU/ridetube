@@ -311,7 +311,7 @@ Remote.prototype.onLine = function (r, c, line) {
     case 'list_vless': return reply({ profiles: this.h.listVless ? this.h.listVless() : [] });
     case 'select_vless': {
         if (typeof m.key !== 'string' || (m.key !== 'off' && !/^[0-9a-f]{16}$/.test(m.key))) return reply({ error: 'Invalid profile selection' });
-        try { return reply(this.h.selectVless ? this.h.selectVless(m.key) : { error: 'VLESS is unavailable' }); }
+        try { return reply(this.h.selectVless ? this.h.selectVless(m.key) : { error: 'Proxy is unavailable' }); }
         catch (e) { return reply({ error: String(e.message || 'Could not select profile').slice(0, 160) }); }
     }
     case 'import_vless': {
@@ -321,7 +321,7 @@ Remote.prototype.onLine = function (r, c, line) {
         if (now - r.importedAt < this.o.remoteActMs) return reply({ error: 'Too fast: wait a moment' });
         r.importedAt = now;
         try {
-            if (typeof this.h.importVless !== 'function') throw new Error('VLESS import is not available in this service version');
+            if (typeof this.h.importVless !== 'function') throw new Error('Proxy import is not available in this service version');
             const saved = this.h.importVless(m.uri);
             r.imported += 1;
             this.touch(r);
@@ -329,7 +329,7 @@ Remote.prototype.onLine = function (r, c, line) {
             return reply({ ok: true, profile: saved.name || saved.server });
         } catch (e) {
             this.h.log('remote: VLESS import rejected (' + clip(e.message) + ')');
-            return reply({ error: String(e.message || 'Invalid VLESS profile').slice(0, 160) });
+            return reply({ error: String(e.message || 'Invalid proxy profile').slice(0, 160) });
         }
     }
     default:
