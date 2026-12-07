@@ -19,7 +19,7 @@ const TEXT_MAX = 120;
 // what ytfetch.py check --json may say in "info" (its _why): anything else shows as "failed"
 const PHRASES = ['loaded', 'resolved', 'no uplink lease', 'skipped: no DNS', 'looked up by the proxy', 'proxy setting wrong', 'proxy failed', 'name not resolved', 'timed out', 'certificate not trusted',
     'TLS error', 'connection refused', 'connection reset', 'network unreachable', 'no route to host', 'not found', 'failed',
-    'proxy exit IP verified (address hidden)', 'VLESS/Store proxy is not active', 'YouTube returned a bot challenge', 'skipped: no DNS'];
+    'proxy exit IP verified (address hidden)', 'VLESS/Store proxy is not active', 'YouTube returned a bot challenge', 'watch page HTTP 200; no bot challenge', 'skipped: no DNS'];
 const phrase = (x) => (PHRASES.indexOf(x) >= 0 || /^(HTTP \d{3}|wrong clock: \d{4}-\d\d-\d\d)$/.test(x) ? x : 'failed');
 
 function clean(s) {
@@ -54,13 +54,16 @@ function readLease(f) {
 // (the clock wrong: with --no-cert-time, as every fetch then, and the TLS row says so)
 function fetcherCheck(d, ms, put) {
     return new Promise(function (resolve, reject) {
+        // Do not spawn a root-owned checker when the car has no dedicated internet uid.
+        // All fetcher rows then receive the same explicit, actionable reason.
+        try { if (!d.opts.noSetuid) d.uid(); } catch (e) { return reject(e); }
         const clk = d.certTime();
         const px = !!d.proxySetting();   // set (or wrong) in the Store, and on in RideTube: the rows say so
         const pyz = d.pyzArgs();   // the yt-dlp the fetches load (an update), not always the service's own
         const child = d.spawnFetchUid(d.opts.fetcher, ['check', '--json', '--cache-dir', d.opts.cacheDir, '--lease', d.opts.leaseFile].concat(clk ? ['--no-cert-time'] : [], pyz));
-        let size = 0, lastErr = '', done = false;
+        let size = 0, lastErr = '', done = false, timedOut = false;
         const kill = function () { try { child.kill('SIGKILL'); } catch (e) { /* gone */ } };
-        const t = setTimeout(function () { kill(); reject(new Error('no answer in ' + Math.round(ms / 100) / 10 + ' s')); }, ms);
+        const t = setTimeout(function () { timedOut = true; kill(); reject(new Error('no answer in ' + Math.round(ms / 100) / 10 + ' s')); }, ms);
         child.on('error', function (e) { clearTimeout(t); reject(new Error(e.code === 'ENOENT' ? 'mgu-python is not installed' : 'ytfetch.py does not start')); });
         child.stdout.on('data', function (b) { size += b.length; if (size > 64 << 10) kill(); });
         child.stderr.on('data', function (b) { lastErr = String(b).trim().split('\n').pop() || lastErr; });
@@ -87,6 +90,7 @@ function fetcherCheck(d, ms, put) {
         });
         child.on('close', function (code) {
             clearTimeout(t);
+            if (timedOut) return;  // the timeout owns the result; SIGKILL's close must not replace it
             if (done) return resolve();
             if (lastErr) d.log('health: ytfetch.py check: ' + clean(lastErr));   // the log (a report redacts it), not the screen
             return reject(new Error('ytfetch.py check stopped (exit ' + code + ')'));
