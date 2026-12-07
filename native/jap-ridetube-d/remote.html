@@ -124,10 +124,10 @@ $('form').onsubmit = function (ev) {
     setTimeout(status, 1500);
   }, function (e) { if (e.message) { say(T(e.message), true); } }).then(function () { $('send').disabled = false; });
 };
+function supportedProxyUri(uri) { var s = String(uri).toLowerCase(); return s.indexOf('vless://') === 0 || s.indexOf('hysteria2://') === 0 || s.indexOf('hy2://') === 0; }
 function loadVless() {
   api('GET', '/api/vless/list').then(function (j) {
     var sel = $('vlessProfile'), old = sel.value; sel.innerHTML = '';
-    function supportedProxyUri(uri) { var s = String(uri).toLowerCase(); return s.indexOf('vless://') === 0 || s.indexOf('hysteria2://') === 0 || s.indexOf('hy2://') === 0; }
     var off = document.createElement('option'); off.value = 'off'; off.textContent = T('Proxy off'); sel.appendChild(off);
     (j.profiles || []).forEach(function (p) { var o = document.createElement('option'); o.value = p.key; o.textContent = String(p.name || 'Proxy') + (p.active ? T(p.ready ? ' (active · proxy ready)' : ' (active · connecting)') : ''); sel.appendChild(o); if (p.active) sel.value = p.key; });
     if (sel.value === 'off' && old !== 'off' && Array.prototype.some.call(sel.options, function (o) { return o.value === old; })) sel.value = old;
