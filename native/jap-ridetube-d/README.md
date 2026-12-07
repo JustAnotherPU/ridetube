@@ -509,13 +509,13 @@ Overrides (tests): `MGU_YT_SOMEIP`, `MGU_YT_SRCGEN`, `MGU_YT_YTDEC`, `MGU_YT_CAC
 
 ## VLESS (optional, 0.6.0)
 
-The phone remote accepts VLESS share links. Profiles are parsed by the root daemon and stored in
+The phone remote accepts VLESS and Hysteria 2 share links. VLESS supports REALITY over TCP with Vision, gRPC, and XHTTP; Hysteria 2 supports password-authenticated TLS profiles with ALPN h3. Profiles are parsed by the root daemon and stored in
 `state/vless-profiles.json` (0600); the active key is stored separately. The phone page can select
-a saved profile or switch VLESS off. The bundled Xray-core client listens only on
+a saved profile or switch the proxy off. The bundled Xray-core client listens only on
 `127.0.0.1:10808` and runs as RideTube's fetch UID. RideTube's own fetcher and thumbnail helper
-use that local SOCKS5 while a VLESS profile is selected. Other MGU applications and the MGU Store
+use that local SOCKS5 while a proxy profile is selected. Other MGU applications and the MGU Store
 uplink configuration are not changed. The Xray binary is fetched from the official XTLS/Xray-core
 release during build and checked against its published SHA-256.
 
-Build additionally runs `tools/build_xray.sh` (pinned Xray-core v26.11.9). VLESS can be disabled
+Build additionally runs `tools/build_xray.sh` (pinned Xray-core v26.11.9). VLESS and Hysteria 2 use the same local Xray SOCKS5 proxy, which can be disabled
 from the phone remote; when disabled RideTube returns to its existing MGU Store proxy setting.
