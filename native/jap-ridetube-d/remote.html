@@ -136,7 +136,7 @@ function loadVless() {
 $('vlessApply').onclick = function () {
   $('vlessApply').disabled = true; $('vlessSelectMsg').textContent = '';
   api('POST', '/api/vless/select', { key: $('vlessProfile').value }).then(function (j) {
-    $('vlessSelectMsg').textContent = T(j.active ? 'VLESS selected. Connecting...' : 'VLESS disabled'); loadVless(); if (j.active) setTimeout(loadVless, 2500);
+    $('vlessSelectMsg').textContent = T(j.active ? 'Proxy selected. Connecting...' : 'Proxy disabled'); loadVless(); if (j.active) setTimeout(loadVless, 2500);
   }, function (e) { if (e.message) { $('vlessSelectMsg').textContent = T(e.message); $('vlessSelectMsg').className = 'bad'; } })
     .then(function () { $('vlessApply').disabled = false; });
 };
