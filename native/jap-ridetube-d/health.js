@@ -12,13 +12,14 @@ const cp = require('child_process');
 const readline = require('readline');
 
 // the keys, in the order a report lists them (the app's page keys its rows by name)
-const KEYS = ['service', 'node', 'node22', 'python', 'ytdlp', 'uid', 'lease', 'dns', 'tls', 'free', 'audio', 'socket'];
+const KEYS = ['service', 'node', 'node22', 'python', 'ytdlp', 'uid', 'lease', 'dns', 'proxy', 'tls', 'youtube', 'free', 'audio', 'socket'];
 const FLOOR = 256 << 20;    // ytfetch.py's MIN_FREE: a fetch stops when less is left on the cache's file system
 const BUDGET_MS = 8000;     // the whole run (opts.healthMs overrides it); a local probe gets 3 s of it at most
 const TEXT_MAX = 120;
 // what ytfetch.py check --json may say in "info" (its _why): anything else shows as "failed"
 const PHRASES = ['loaded', 'resolved', 'no uplink lease', 'skipped: no DNS', 'looked up by the proxy', 'proxy setting wrong', 'proxy failed', 'name not resolved', 'timed out', 'certificate not trusted',
-    'TLS error', 'connection refused', 'connection reset', 'network unreachable', 'no route to host', 'not found', 'failed'];
+    'TLS error', 'connection refused', 'connection reset', 'network unreachable', 'no route to host', 'not found', 'failed',
+    'proxy exit IP verified (address hidden)', 'VLESS/Store proxy is not active', 'YouTube returned a bot challenge', 'skipped: no DNS'];
 const phrase = (x) => (PHRASES.indexOf(x) >= 0 || /^(HTTP \d{3}|wrong clock: \d{4}-\d\d-\d\d)$/.test(x) ? x : 'failed');
 
 function clean(s) {
@@ -69,7 +70,11 @@ function fetcherCheck(d, ms, put) {
             if (o && o.ev === 'done') done = true;
             if (!o || o.ev !== 'check') return;
             const ok = o.ok === true, info = phrase(o.info);
-            if (o.name === 'ytdlp') {
+            if (o.name === 'proxy') {
+                put('proxy', ok, info);
+            } else if (o.name === 'youtube') {
+                put('youtube', ok, info === 'HTTP 200' ? 'watch page HTTP 200; no bot challenge' : info);
+            } else if (o.name === 'ytdlp') {
                 const v = /^[\w.+-]{1,32}$/.test(String(o.version)) ? String(o.version) : null;
                 put('ytdlp', ok && !!v, ok && v ? 'yt-dlp ' + v + (pyz.length ? ' (updated)' : ' (bundled)') : 'yt-dlp does not load: ' + info);
             } else if (o.name === 'dns') {
