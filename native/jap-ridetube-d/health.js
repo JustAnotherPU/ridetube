@@ -116,7 +116,7 @@ function probes(d, version, ms, budget) {
             return first(o.fetcher[0], ['--version'], ms).then(function (ls) { put('python', true, 'mgu-python: ' + clean(ls[0]).slice(0, 40)); },
                 function (e) { put('python', false, 'mgu-python ' + e.message); });
         }],
-        [['ytdlp', 'dns', 'tls'], function (put) { return fetcherCheck(d, budget, put); }],
+        [['ytdlp', 'dns', 'proxy', 'tls', 'youtube'], function (put) { return fetcherCheck(d, budget, put); }],
         [['uid'], function (put) {
             try { put('uid', true, 'internet uid ' + d.uid()); } catch (e) { put('uid', false, e.message); }
         }],
