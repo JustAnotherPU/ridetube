@@ -26,7 +26,7 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.6.3';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.6.4';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-11-25';
@@ -1488,9 +1488,9 @@ Daemon.prototype.spawnFetchUid = function (cmd, args, stdin) {
 // unless the app's switch is off: then direct, whatever the Store holds.
 Daemon.prototype.proxySetting = function () {
     if (this.vlessKey) {
-        const s = this.xrayReady ? { proxy: proxy.parse('socks5://127.0.0.1:' + this.opts.xrayPort) } : { error: 'VLESS proxy is starting or unavailable' };
+        const s = this.xrayReady ? { proxy: proxy.parse('socks5://127.0.0.1:' + this.opts.xrayPort) } : { error: 'proxy is starting or unavailable' };
         const key = JSON.stringify(proxy.toEnv(s));
-        if (key !== this.proxyKey) { if (this.proxyKey !== undefined) this.dropSpare(); this.proxyKey = key; this.log('network: ' + (s.error || 'through RideTube VLESS (local SOCKS5)')); }
+        if (key !== this.proxyKey) { if (this.proxyKey !== undefined) this.dropSpare(); this.proxyKey = key; this.log('network: ' + (s.error || 'through RideTube proxy (local SOCKS5)')); }
         return s;
     }
     const raw = proxy.readSetting(this.opts.storeConf), s = this.proxyMode() === 'off' ? null : raw;
@@ -2117,11 +2117,16 @@ Daemon.prototype.listVless = function () {
 Daemon.prototype.importVless = function (uri) {
     // The phone page runs unprivileged; only this root-side hook parses and writes credentials.
     const parsed = require('./vless.js').parseUri(uri);
-    const key = crypto.createHash('sha256').update(JSON.stringify(parsed)).digest('hex').slice(0, 16);
+    const existing = this.vlessProfiles();
+    const same = existing.filter((p) => Object.keys(parsed).every((k) => JSON.stringify(p[k]) === JSON.stringify(parsed[k])))[0];
+    // Never derive a phone-visible profile key from a password or UUID: that would expose a verifier for offline guessing.
+    const key = same ? same.key : crypto.randomBytes(8).toString('hex');
     const file = path.join(this.opts.stateDir, 'vless-profiles.json');
-    const profiles = this.vlessProfiles().filter((p) => p.key !== key);
-    profiles.push(Object.assign({ key: key, name: parsed.address + ':' + parsed.port, addedAt: new Date().toISOString() }, parsed));
-    if (profiles.length > 10) throw new Error('At most 10 VLESS profiles can be stored');
+    const profiles = existing.filter((p) => p.key !== key);
+    const protocolName = parsed.protocol === 'hysteria2' ? 'Hysteria 2' : 'VLESS';
+    const profileName = protocolName + ' · ' + parsed.address + ':' + parsed.port;
+    profiles.push(Object.assign({ key: key, name: profileName, addedAt: new Date().toISOString() }, parsed));
+    if (profiles.length > 10) throw new Error('At most 10 proxy profiles can be stored');
     mkdirp(this.opts.stateDir);
     const tmp = file + '.tmp';
     fs.writeFileSync(tmp, JSON.stringify(profiles) + '\n', { mode: 0o600 });
@@ -2129,10 +2134,10 @@ Daemon.prototype.importVless = function (uri) {
     fs.renameSync(tmp, file);
     fs.chmodSync(file, 0o600);
     this.selectVless(key);
-    return { key: key, name: parsed.address + ':' + parsed.port, server: parsed.address, port: parsed.port };
+    return { key: key, name: profileName, server: parsed.address, port: parsed.port };
 };
 Daemon.prototype.selectVless = function (key) {
-    if (key !== 'off' && !this.vlessProfiles().some((p) => p.key === key)) throw new Error('VLESS profile not found');
+    if (key !== 'off' && !this.vlessProfiles().some((p) => p.key === key)) throw new Error('proxy profile not found');
     const next = key === 'off' ? null : key;
     if (next === this.vlessKey) {
         if (next && !this.xrayReady) this.startXray().catch((e) => this.log('VLESS: start failed (' + e.message + ')'));
