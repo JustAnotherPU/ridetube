@@ -509,7 +509,7 @@ Overrides (tests): `MGU_YT_SOMEIP`, `MGU_YT_SRCGEN`, `MGU_YT_YTDEC`, `MGU_YT_CAC
 
 ## VLESS (optional, 0.6.0)
 
-The phone remote accepts VLESS and Hysteria 2 share links. VLESS supports REALITY over TCP with Vision, gRPC, and XHTTP; Hysteria 2 supports password-authenticated TLS profiles with ALPN h3. Profiles are parsed by the root daemon and stored in
+The phone remote accepts VLESS and Hysteria 2 share links. VLESS supports REALITY over TCP with Vision, gRPC, and XHTTP; Hysteria 2 supports password-authenticated TLS profiles with ALPN h3; URI options for obfuscation or disabling certificate checks are not supported. Profiles are parsed by the root daemon and stored in
 `state/vless-profiles.json` (0600); the active key is stored separately. The phone page can select
 a saved profile or switch the proxy off. The bundled Xray-core client listens only on
 `127.0.0.1:10808` and runs as RideTube's fetch UID. RideTube's own fetcher and thumbnail helper
