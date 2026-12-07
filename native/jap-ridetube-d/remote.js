@@ -19,7 +19,7 @@
  *
  * remote.sock (the child is its only client): JSON lines, at most 4 KiB each.
  *   child -> root: search, play, status, list_vless, select_vless, import_vless.
- *   root -> child: one bounded JSON reply per rid; VLESS credentials are never returned to the phone.
+ *   root -> child: one bounded JSON reply per rid; Proxy credentials are never returned to the phone.
  *   Those three only: root checks the id (ID_RE) and the query again, and nothing else reaches it (never ctl.sock's
  *   commands: auth, sign_out, feed, positions, send_logs...).
  *
@@ -325,10 +325,10 @@ Remote.prototype.onLine = function (r, c, line) {
             const saved = this.h.importVless(m.uri);
             r.imported += 1;
             this.touch(r);
-            this.h.log('remote: VLESS profile imported (' + clip(saved.name || saved.server) + ')');
+            this.h.log('remote: proxy profile imported (' + clip(saved.name || saved.server) + ')');
             return reply({ ok: true, profile: saved.name || saved.server });
         } catch (e) {
-            this.h.log('remote: VLESS import rejected (' + clip(e.message) + ')');
+            this.h.log('remote: proxy profile import rejected (' + clip(e.message) + ')');
             return reply({ error: String(e.message || 'Invalid proxy profile').slice(0, 160) });
         }
     }
