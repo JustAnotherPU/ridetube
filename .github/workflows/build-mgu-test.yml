@@ -191,3 +191,4 @@ jobs:
             --target "$GITHUB_SHA" \
             --title 'RideTube MGU Store release' \
             --notes 'Complete RideTube MGU Store release. Contains the prebuilt RideTube app and service tool, plus required Node.js runtime and optional Full-width touch. Add this repository to MGU Store using the Releases layout (not a branch/source-tree build).'
+# Rebuild after synchronizing RideTube 0.7.1 -> service 0.6.6 dependency.
