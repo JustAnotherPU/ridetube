@@ -38,7 +38,7 @@ The tests need Node 18 or newer, Python 3.12 and ffmpeg.
 
 ## Translations
 
-The app's menus come in the languages listed in the [README](../README.md#translations). To add one:
+The app's menus come in the languages listed in the [README](../README.md). To add one:
 
 1. Copy `kit/runtime/locales/fr.json` to `kit/runtime/locales/<code>.json`, where `<code>` is the two-letter
    language code (`sv` for Swedish, `pl` for Polish). Keep the keys, which are the English text, and translate
