@@ -1025,6 +1025,14 @@ def parse_json3(body):
         except (ValueError, TypeError, AttributeError):
             continue  # one odd event, not the whole track
     cues.sort(key=lambda c: c[0])
+    merged = []
+    for c in cues:   # two lines starting together (two speakers): one cue of both, or the clip below drops the first
+        if merged and merged[-1][0] == c[0]:
+            merged[-1][1] = max(merged[-1][1], c[1])
+            merged[-1][2] = (merged[-1][2] + '\n' + c[2])[:200]
+        else:
+            merged.append(c)
+    cues = merged
     for c, n in zip(cues, cues[1:]):
         c[1] = min(c[1], n[0])
     return [c for c in cues if c[1] > c[0]]
@@ -1064,18 +1072,20 @@ def write_captions(path, lang, kind, cues):
         if len(b) <= CAPTIONS_MAX:
             break
         cues = cues[:len(cues) * CAPTIONS_MAX // len(b)]
-    with open(path + '.tmp', 'wb') as f:
+    tmp = f'{path}.{os.getpid()}.tmp'   # (a restart's fetch and a dying first one: never one tmp file for two writers)
+    with open(tmp, 'wb') as f:
         f.write(b)
-    os.replace(path + '.tmp', path)
+    os.replace(tmp, path)
     return len(cues)
 
 
 def start_captions(a, info):
     """--subs: fetch_captions in a daemon thread (playback never waits for it) into <dir>/captions.json, then the
     captions event {n, lang, kind}, never the text (events and stderr reach the logs). None, and no request, without
-    --subs, on a restart (--video-only: the first fetch did it) or when the folder holds them already."""
+    --subs or when the folder holds them already. A restart (--video-only) fetches them too: a seek out of the window
+    can kill the first fetch before its captions are in."""
     path = os.path.join(a.dir, 'captions.json')
-    if not a.subs or a.video_only or os.path.exists(path):
+    if not a.subs or os.path.exists(path):
         return None
     hl = a.subs.lower() if re.fullmatch(r'[A-Za-z]{2}', a.subs) else None   # '-': no two-letter app language
     tracks = info.get('rt_captions')   # (an older info file has none)

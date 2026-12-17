@@ -841,6 +841,22 @@ class Captions(unittest.TestCase):
         for junk in (b'', b'{}', b'not json', b'{"events": 5}', b'[1]', b'\xff\xfe', b'{"events": [5, {"segs": 7}]}'):
             self.assertEqual(ytfetch.parse_json3(junk), [], junk)
 
+    def test_two_lines_starting_together_stay_both(self):
+        body = {'events': [{'tStartMs': 1000, 'dDurationMs': 2000, 'segs': [{'utf8': 'Alice'}]},
+                           {'tStartMs': 1000, 'dDurationMs': 3000, 'segs': [{'utf8': 'Bob'}]},
+                           {'tStartMs': 5000, 'dDurationMs': 1000, 'segs': [{'utf8': 'next'}]}]}
+        self.assertEqual(ytfetch.parse_json3(json.dumps(body).encode()),
+                         [[1000, 4000, 'Alice\nBob'], [5000, 6000, 'next']])
+
+    def test_restart_fetches_what_the_first_fetch_never_wrote(self):
+        # a seek out of the window kills the first fetch: its --video-only restart brings the captions
+        self.routes[('/m', False)] = (200, json.dumps(MANUAL_JSON3).encode())
+        t, evs, err, got = self.run_subs('en', [track(self.base + '/m', 'en')], video_only=True)
+        self.assertIsNotNone(t)
+        self.assertEqual([e['ev'] for e in evs], ['captions'])
+        self.assertTrue(got and got['cues'])
+        self.assertEqual([f for f in os.listdir(self.dir) if f.endswith('.tmp')], [], 'no tmp file left')
+
     def test_pick_order(self):
         de, en_asr, en_gb, fil, es = (track('/de', 'de-DE'), track('/a', 'en', 'asr'), track('/gb', 'en-GB'),
                                       track('/fil', 'fil'), track('/es', 'es-419'))
@@ -910,7 +926,6 @@ class Captions(unittest.TestCase):
         try:
             ts = [track(self.base + '/m', 'en')]
             self.assertEqual(self.run_subs(None, ts), (None, [], '', None), 'no --subs: no thread, no event')
-            self.assertEqual(self.run_subs('en', ts, video_only=True), (None, [], '', None), '--video-only')
             with open(os.path.join(self.dir, 'captions.json'), 'w') as f:
                 f.write('{}')
             self.assertIsNone(self.run_subs('en', ts)[0], 'captions.json there already')
