@@ -19,7 +19,9 @@ import subprocess
 import sys
 import tempfile
 import threading
+import types
 import unittest
+import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -753,6 +755,232 @@ class NoCaptions(unittest.TestCase):
         r = IE()._initial_extract('u')
         self.assertEqual(r[4], [{'streamingData': {}}, {'videoDetails': {}}])
         ytfetch.no_captions(types.SimpleNamespace(extractor=types.SimpleNamespace()))  # layout changed: no-op
+
+
+# --subs: what plan F1-F2 asks (track choice, json3, captions.json, the stash), offline (a local HTTP server)
+ASR_JSON3 = {'events': [  # rolling asr: a window event, words with offsets, aAppend line breaks, overlapping lines
+    {'tStartMs': 0, 'dDurationMs': 9000, 'id': 1, 'wpWinPosId': 1, 'wsWinStyleId': 1},
+    {'tStartMs': 100, 'dDurationMs': 4000, 'wWinId': 1, 'segs': [{'utf8': 'never'}, {'utf8': ' gonna', 'tOffsetMs': 300}]},
+    {'tStartMs': 2000, 'dDurationMs': 2100, 'wWinId': 1, 'aAppend': 1, 'segs': [{'utf8': '\n'}]},
+    {'tStartMs': 2100, 'dDurationMs': 3000, 'wWinId': 1, 'segs': [{'utf8': 'give   you'}, {'utf8': ' up', 'tOffsetMs': 500}]},
+    {'tStartMs': 4000, 'dDurationMs': 900, 'wWinId': 1, 'aAppend': 1, 'segs': [{'utf8': '\nzz'}]},  # (text: still dropped)
+]}
+MANUAL_JSON3 = {'events': [  # out of order, a two-line cue, a long one, a blank one
+    {'tStartMs': 1000, 'dDurationMs': 2000, 'segs': [{'utf8': 'Line  one\nline\ttwo '}]},
+    {'tStartMs': 500, 'dDurationMs': 100, 'segs': [{'utf8': '[♪]'}]},
+    {'tStartMs': 4000, 'dDurationMs': 1000, 'segs': [{'utf8': 'x' * 300}]},
+    {'tStartMs': 6000, 'dDurationMs': 1000, 'segs': [{'utf8': ' \n '}]},
+]}
+MANUAL_CUES = [[500, 600, '[♪]'], [1000, 3000, 'Line one\nline two'], [4000, 5000, 'x' * 200]]
+
+
+def track(url, lang, kind=''):
+    return {'baseUrl': url, 'languageCode': lang, 'kind': kind}
+
+
+class Captions(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.routes, cls.seen = {}, []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                u = urllib.parse.urlsplit(self.path)
+                q = urllib.parse.parse_qs(u.query)
+                cls.seen.append((u.path, q))
+                st, b = cls.routes.get((u.path, 'tlang' in q), (404, b''))
+                self.send_response(st)
+                self.send_header('Content-Length', str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+
+            def log_message(self, *a):
+                pass
+        cls.srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.base = f'http://127.0.0.1:{cls.srv.server_port}'
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+
+    def setUp(self):
+        self.routes.clear()
+        del self.seen[:]
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+
+    def run_subs(self, subs, tracks, video_only=False):
+        """start_captions as fetch() runs it: (thread or None, events, stderr, captions.json or None)"""
+        out, err, old = io.StringIO(), io.StringIO(), (ytfetch._out, sys.stderr)
+        ytfetch._out, sys.stderr = out, err
+        try:
+            a = types.SimpleNamespace(subs=subs, video_only=video_only, dir=self.dir)
+            t = ytfetch.start_captions(a, {'id': 'x', 'rt_captions': tracks})
+            if t:
+                t.join(10)
+        finally:
+            ytfetch._out, sys.stderr = old
+        p = os.path.join(self.dir, 'captions.json')
+        got = None
+        if os.path.exists(p):
+            with open(p, 'rb') as f:
+                got = json.loads(f.read().decode('utf-8'))
+        return t, [json.loads(x) for x in out.getvalue().splitlines()], err.getvalue(), got
+
+    def assertNoText(self, *outs):
+        for o in outs:
+            for word in ('never', 'gonna', 'Line', '♪', 'xxxx', '127.0.0.1'):
+                self.assertNotIn(word, o, 'caption text or the URL in events/stderr')
+
+    def test_parse_rolling_asr_and_manual_lines(self):
+        self.assertEqual(ytfetch.parse_json3(json.dumps(ASR_JSON3).encode()),
+                         [[100, 2100, 'never gonna'], [2100, 5100, 'give you up']], 'aAppend dropped, end clipped')
+        self.assertEqual(ytfetch.parse_json3(json.dumps(MANUAL_JSON3).encode()), MANUAL_CUES)
+        for junk in (b'', b'{}', b'not json', b'{"events": 5}', b'[1]', b'\xff\xfe', b'{"events": [5, {"segs": 7}]}'):
+            self.assertEqual(ytfetch.parse_json3(junk), [], junk)
+
+    def test_pick_order(self):
+        de, en_asr, en_gb, fil, es = (track('/de', 'de-DE'), track('/a', 'en', 'asr'), track('/gb', 'en-GB'),
+                                      track('/fil', 'fil'), track('/es', 'es-419'))
+        ts = [de, en_asr, en_gb, fil, es, 'junk', {'languageCode': 'en'}]
+        self.assertEqual(ytfetch.pick_captions(ts, 'en'), [(en_gb, None, 'en-GB', 'manual'), (en_asr, None, 'en', 'asr')])
+        self.assertEqual(ytfetch.pick_captions(ts, 'es'), [(es, None, 'es-419', 'manual'), (en_asr, 'es', 'es', 'tr'),
+                                                          (en_asr, None, 'en', 'asr')], 'prefix match, then the chain')
+        self.assertEqual(ytfetch.pick_captions(ts, 'fi'), [(en_asr, 'fi', 'fi', 'tr'), (en_asr, None, 'en', 'asr')],
+                         'fil is not fi: one translation from the asr track, then it as it is')
+        self.assertEqual(ytfetch.pick_captions(ts, None), [(en_asr, None, 'en', 'asr')], 'no hl: the source')
+        self.assertEqual(ytfetch.pick_captions([de, es], 'fr'), [(de, 'fr', 'fr', 'tr'), (de, None, 'de-DE', 'manual')],
+                         'no asr: the first manual is the source')
+        self.assertEqual(ytfetch.pick_captions([], 'en'), [])
+
+    def test_fetch_writes_file_and_event_only(self):
+        self.routes[('/m', False)] = (200, json.dumps(MANUAL_JSON3).encode())
+        t, evs, err, got = self.run_subs('en', [track(self.base + '/m?lang=en&xosf=1&fmt=srv3', 'en')])
+        self.assertEqual(got, {'lang': 'en', 'kind': 'manual', 'cues': MANUAL_CUES})
+        self.assertEqual(evs, [{'ev': 'captions', 'n': 3, 'lang': 'en', 'kind': 'manual'}])
+        (path, q), = self.seen
+        self.assertEqual((q['fmt'], q['lang'], 'xosf' in q, 'tlang' in q), (['json3'], ['en'], False, False))
+        self.assertNoText(json.dumps(evs), err)
+        with open(os.path.join(self.dir, 'captions.json'), 'rb') as f:
+            self.assertIn('♪'.encode(), f.read(), 'UTF-8, not \\u escapes')
+        self.assertEqual(os.listdir(self.dir), ['captions.json'], 'no .tmp left')
+
+    def test_empty_body_no_file(self):
+        self.routes[('/m', False)] = (200, b'')
+        t, evs, err, got = self.run_subs('en', [track(self.base + '/m', 'en')])
+        self.assertIsNotNone(t)
+        self.assertEqual((evs, got), ([], None))
+        self.assertIn('no cues in 0 bytes', err)
+
+    def test_tlang_429_falls_back_to_the_source(self):
+        self.routes[('/a', True)] = (429, b'')
+        self.routes[('/a', False)] = (200, json.dumps(ASR_JSON3).encode())
+        t, evs, err, got = self.run_subs('fr', [track(self.base + '/a?lang=en', 'en', 'asr')])
+        self.assertEqual([q.get('tlang') for _, q in self.seen], [['fr'], None], 'one translation try, then the source')
+        self.assertEqual((got['lang'], got['kind'], len(got['cues'])), ('en', 'asr', 2))
+        self.assertEqual(evs, [{'ev': 'captions', 'n': 2, 'lang': 'en', 'kind': 'asr'}])
+        self.assertIn('captions tr: 429', err)
+        self.assertNoText(err)
+
+    def test_empty_hl_track_goes_on_down_the_chain(self):
+        self.routes[('/m', False)] = (200, b'')
+        self.routes[('/a', True)] = (429, b'')
+        self.routes[('/a', False)] = (200, json.dumps(ASR_JSON3).encode())
+        t, evs, err, got = self.run_subs('fr', [track(self.base + '/m', 'fr'), track(self.base + '/a', 'en', 'asr')])
+        self.assertEqual([(p, 'tlang' in q) for p, q in self.seen], [('/m', False), ('/a', True), ('/a', False)])
+        self.assertEqual((got['lang'], got['kind']), ('en', 'asr'))
+
+    def test_translation_when_it_works(self):
+        self.routes[('/a', True)] = (200, json.dumps(MANUAL_JSON3).encode())
+        t, evs, err, got = self.run_subs('fr', [track(self.base + '/a?lang=en', 'en', 'asr')])
+        self.assertEqual((got['lang'], got['kind'], evs[0]['kind']), ('fr', 'tr', 'tr'))
+
+    def test_no_hl_goes_to_the_source(self):
+        self.routes[('/a', False)] = (200, json.dumps(ASR_JSON3).encode())
+        t, evs, err, got = self.run_subs('-', [track(self.base + '/a', 'en', 'asr'), track(self.base + '/m', 'de')])
+        self.assertEqual([p for p, _ in self.seen], ['/a'])
+        self.assertEqual(got['kind'], 'asr')
+
+    def test_off_restart_or_there_already_asks_nothing(self):
+        def boom(*a, **k):
+            raise AssertionError('a request')
+        old, ytfetch.urllib.request.urlopen = ytfetch.urllib.request.urlopen, boom
+        try:
+            ts = [track(self.base + '/m', 'en')]
+            self.assertEqual(self.run_subs(None, ts), (None, [], '', None), 'no --subs: no thread, no event')
+            self.assertEqual(self.run_subs('en', ts, video_only=True), (None, [], '', None), '--video-only')
+            with open(os.path.join(self.dir, 'captions.json'), 'w') as f:
+                f.write('{}')
+            self.assertIsNone(self.run_subs('en', ts)[0], 'captions.json there already')
+        finally:
+            ytfetch.urllib.request.urlopen = old
+        self.assertEqual(self.seen, [])
+
+    def test_only_http_urls(self):
+        t, evs, err, got = self.run_subs('en', [track('file:///etc/hosts', 'en'), track('ftp://x/y', 'en', 'asr')])
+        self.assertEqual((evs, got), ([], None))
+        self.assertEqual(err.count('ValueError'), 2)
+
+    def test_size_cap_counts_utf8_bytes(self):
+        p = os.path.join(self.dir, 'captions.json')
+        # ~350k characters but ~650 KB of UTF-8: a cap on characters would keep all of them
+        cues = [[i * 1000, i * 1000 + 900, 'é' * 100 + str(i)] for i in range(3000)]
+        n = ytfetch.write_captions(p, 'fr', 'manual', cues)
+        self.assertLessEqual(os.path.getsize(p), ytfetch.CAPTIONS_MAX)
+        with open(p, 'rb') as f:
+            got = json.loads(f.read().decode('utf-8'))
+        self.assertTrue(1000 < n < 3000, n)
+        self.assertEqual(got['cues'], cues[:n], 'the first cues, whole')
+        self.assertEqual(ytfetch.write_captions(p, 'fr', 'manual', cues[:10]), 10, 'small: all kept')
+
+    def test_stash_keeps_streaming_tracks_and_still_pops(self):
+        ok_m, ok_a = 'https://www.youtube.com/api/timedtext?v=V&lang=en&exp=xftt', '/api/timedtext?v=V&lang=en&kind=asr'
+        prs = [{'videoDetails': {}, 'captions': {'playerCaptionsTracklistRenderer': {'captionTracks': [
+                   {'baseUrl': ok_m, 'languageCode': 'en'}]}}},   # the webpage's: no streamingData, xpe in real life
+               {'streamingData': {'x': 1}, 'captions': {'playerCaptionsTracklistRenderer': {'captionTracks': [
+                   {'baseUrl': ok_m, 'languageCode': 'en', 'name': {'runs': []}, 'isTranslatable': True},
+                   {'baseUrl': ok_a, 'languageCode': 'en', 'kind': 'asr'},
+                   {'baseUrl': ok_m + '&exp=xpe', 'languageCode': 'de'},
+                   {'baseUrl': 'https://www.youtube.com/api/timedtext?exp=xpv', 'languageCode': 'nl'}]}}},
+               {'streamingData': {'x': 1}, 'captions': {'x': 1}}]   # an odd layout: nothing, no error
+
+        class IE:
+            def _initial_extract(self, url, smuggled, webpage_url, client, video_id):
+                return ('page', {}, {}, False, copy.deepcopy(prs), 'player')
+        yd = types.SimpleNamespace(extractor=types.SimpleNamespace(youtube=types.SimpleNamespace(
+            _video=types.SimpleNamespace(YoutubeIE=IE))))
+        ytfetch.no_captions(yd)
+        r = IE()._initial_extract('u', {}, 'w', 'web', 'VIDEOID0001')
+        self.assertFalse(any('captions' in pr for pr in r[4]), 'still popped')
+        self.assertEqual(ytfetch._caption_tracks.pop('VIDEOID0001'),
+                         [track(ok_m, 'en'), track(ok_a, 'en', 'asr')], 'streamingData only, never xpe/xpv')
+
+    def test_rt_captions_ride_in_info_on_both_paths_and_through_load_info(self):
+        fs = [{'vcodec': 'avc1.4d401f', 'protocol': 'https'}, {'ext': 'm4a', 'vcodec': 'none'}]
+        mode = {}
+
+        class YDL:
+            def __init__(self, p):
+                self.first = 'extractor_args' in p
+
+            def extract_info(self, url, download, process):
+                ytfetch._caption_tracks['VIDEOID0001'] = [track('/' + ('first' if self.first else 'second'), 'en')]
+                if self.first and mode['first'] == 'raise':
+                    raise OSError('x')
+                return {'id': 'VIDEOID0001', 'formats': fs if self.first and mode['first'] == 'ok' or not self.first else []}
+        yd = types.SimpleNamespace(YoutubeDL=YDL)
+        a = types.SimpleNamespace(cache_dir='/tmp', node='node', avc1=False)
+        for first, want in (('ok', '/first'), ('unusable', '/second'), ('raise', '/second')):
+            mode['first'] = first
+            info = ytfetch.extract_once(yd, a, 'https://www.youtube.com/watch?v=VIDEOID0001')
+            self.assertEqual([t['baseUrl'] for t in info['rt_captions']], [want], first)
+            self.assertNotIn('VIDEOID0001', ytfetch._caption_tracks, 'popped')
+        p = os.path.join(self.dir, 'info.json')
+        with open(p, 'w') as f:
+            json.dump(info, f)
+        self.assertEqual(ytfetch.load_info(p, 'VIDEOID0001')['rt_captions'], [track('/second', 'en')])
 
 
 def vfmt(fid, proto, h):

@@ -15,6 +15,8 @@ audio_head {ms, bytes}: <dir>/audio.head.m4a is a complete MP4 of the audio's fi
 Video: VP9 (webm, profile 0) when there is one at the height step, else H.264; --avc1: H.264 only. A VP9 video.h264
 holds raw VP9 frames and index.bin says so (codec "VP9 " at offset 20; zero = H.264). A VP9 stream it cannot read is
 error "vp9: ..." (the daemon fetches again with --avc1).
+fetch --subs <hl|->: also <dir>/captions.json {lang, kind, cues: [[start_ms, end_ms, text]]} and the event captions
+{n, lang, kind} (never the text), in the background: playback never waits for it, no captions is no error.
 fetch --info <f>: the extraction extract wrote there (if fresh), not a new one: ~2.5 s less on the car.
 serve: loads yt-dlp (~1.2 s on the car), prints {"ev":"warm"}, then runs the one argv list read from stdin.
 check is the owner's self-test, run as root over ssh (it drops to the fetch uid itself). check --json: only its
@@ -976,6 +978,121 @@ def fetch_cover(vid, ctx=None, timeout=5):
     return data if 0 < len(data) <= COVER_MAX and data[:2] == b'\xff\xd8' else None
 
 
+CAPTIONS_MAX = 512 * 1024      # captions.json: what ytd.js's bounded reader takes
+CAPTIONS_READ_MAX = 4 << 20    # a json3 body (3.5 min of asr: 33 KB)
+
+
+def pick_captions(tracks, hl):
+    """The attempts for --subs hl, in order: [(track, tlang, lang, kind)]. hl's own tracks, manual before asr,
+    matched on the first subtag (es-419 is es, fil is not fi); then one translation to hl (YouTube answered every
+    tlang with 429 on 2026-12-17: one try only), then the source untranslated (the video's own language beats
+    nothing), both skipped when the source is in hl already. hl None (no two-letter app language): the source.
+    Source: the asr track, else the first."""
+    tracks = [t for t in tracks if isinstance(t, dict) and isinstance(t.get('baseUrl'), str)]
+
+    def kind(t):
+        return 'asr' if t.get('kind') == 'asr' else 'manual'
+
+    def lang(t):
+        return str(t.get('languageCode') or '')
+    mine = [t for t in tracks if hl and lang(t).split('-')[0].lower() == hl]
+    out = [(t, None, lang(t), kind(t)) for t in sorted(mine, key=lambda t: kind(t) == 'asr')]
+    src = next((t for t in tracks if kind(t) == 'asr'), tracks[0] if tracks else None)
+    if src is None or src in mine:   # (tlang=hl on an hl track: yt-dlp notes it returns damaged captions)
+        return out
+    return out + ([(src, hl, hl, 'tr')] if hl else []) + [(src, None, lang(src), kind(src))]
+
+
+def parse_json3(body):
+    """YouTube's json3 captions -> [[start_ms, end_ms, text]] by start: events without text and the rolling asr's
+    aAppend ones (a bare line break) dropped; whitespace collapsed, line breaks kept, 200 chars at most; a cue ends
+    where the next starts at the latest (asr lines overlap the next one)."""
+    try:
+        evs = json.loads(body)['events']
+        evs = evs if isinstance(evs, list) else []
+    except (ValueError, TypeError, KeyError):
+        return []
+    cues = []
+    for e in evs:
+        try:
+            if e.get('aAppend') or not e.get('segs'):
+                continue
+            text = ''.join(str(s.get('utf8') or '') for s in e['segs'])
+            text = '\n'.join(x for x in (' '.join(ln.split()) for ln in text.split('\n')) if x)[:200]
+            s = int(e.get('tStartMs') or 0)
+            if text:
+                cues.append([s, s + int(e.get('dDurationMs') or 0), text])
+        except (ValueError, TypeError, AttributeError):
+            continue  # one odd event, not the whole track
+    cues.sort(key=lambda c: c[0])
+    for c, n in zip(cues, cues[1:]):
+        c[1] = min(c[1], n[0])
+    return [c for c in cues if c[1] > c[0]]
+
+
+def fetch_captions(tracks, hl, ctx=None, timeout=8):
+    """The first of pick_captions' attempts that gives cues, as (lang, kind, cues); None when none does. stderr
+    gets the HTTP code or error class only: the URL holds the car's IP, the body the captions."""
+    for t, tlang, lang, kind in pick_captions(tracks, hl):
+        try:
+            u = urllib.parse.urlsplit(urllib.parse.urljoin('https://www.youtube.com', t['baseUrl']))
+            if u.scheme not in ('https', 'http'):   # urlopen opens file: too
+                raise ValueError(u.scheme)
+            # as yt-dlp asks: fmt set, xosf dropped (it adds position data to json3)
+            q = [kv for kv in urllib.parse.parse_qsl(u.query, keep_blank_values=True) if kv[0] not in ('fmt', 'xosf', 'tlang')]
+            q += [('fmt', 'json3')] + ([('tlang', tlang)] if tlang else [])
+            with urllib.request.urlopen(urllib.parse.urlunsplit(u._replace(query=urllib.parse.urlencode(q))),
+                                        timeout=timeout, context=ctx) as r:
+                body = r.read(CAPTIONS_READ_MAX + 1)
+        except (OSError, http.client.HTTPException, ValueError) as e:
+            if hasattr(e, 'close'):
+                e.close()  # an HTTPError holds its response open
+            print(f'captions {kind}: {getattr(e, "code", None) or type(e).__name__}', file=sys.stderr, flush=True)
+            continue
+        cues = parse_json3(body) if len(body) <= CAPTIONS_READ_MAX else []
+        if cues:
+            return lang, kind, cues
+        print(f'captions {kind}: no cues in {len(body)} bytes', file=sys.stderr, flush=True)
+    return None
+
+
+def write_captions(path, lang, kind, cues):
+    """captions.json (tmp + rename), UTF-8, CAPTIONS_MAX bytes at most: the last cues dropped to fit. -> cues kept"""
+    while True:
+        b = json.dumps({'lang': lang, 'kind': kind, 'cues': cues}, ensure_ascii=False,
+                       separators=(',', ':')).encode('utf-8', 'replace')   # (a lone surrogate from a \\u escape)
+        if len(b) <= CAPTIONS_MAX:
+            break
+        cues = cues[:len(cues) * CAPTIONS_MAX // len(b)]
+    with open(path + '.tmp', 'wb') as f:
+        f.write(b)
+    os.replace(path + '.tmp', path)
+    return len(cues)
+
+
+def start_captions(a, info):
+    """--subs: fetch_captions in a daemon thread (playback never waits for it) into <dir>/captions.json, then the
+    captions event {n, lang, kind}, never the text (events and stderr reach the logs). None, and no request, without
+    --subs, on a restart (--video-only: the first fetch did it) or when the folder holds them already."""
+    path = os.path.join(a.dir, 'captions.json')
+    if not a.subs or a.video_only or os.path.exists(path):
+        return None
+    hl = a.subs.lower() if re.fullmatch(r'[A-Za-z]{2}', a.subs) else None   # '-': no two-letter app language
+    tracks = info.get('rt_captions')   # (an older info file has none)
+
+    def run():
+        try:
+            got = fetch_captions(tracks if isinstance(tracks, list) else [], hl, tls_ctx())
+            if got:
+                n = write_captions(path, *got)
+                emit(ev='captions', n=n, lang=got[0], kind=got[1])
+        except Exception as e:  # noqa: BLE001 - no subtitles is no failure, and no traceback on stderr
+            print(f'captions: {type(e).__name__}', file=sys.stderr, flush=True)
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    return t
+
+
 def flat_moov(ts, stsd, durs, sizes, chunks, offsets, udta=b''):
     stts, run = [], None
     for d in durs:
@@ -1609,9 +1726,30 @@ def load_ytdlp(pyz, cache_dir):
     return yt_dlp
 
 
+_caption_tracks = {}  # video id -> [{baseUrl, languageCode, kind}]: what no_captions took, for extract_once
+
+
+def caption_tracks(pr):
+    """A player response's caption tracks, kept small. Only one with streamingData (visionos): the webpage's own
+    tracks carry exp=xpe and answer 200 with 0 bytes without a PO token (measured 2026-12-17); xpv the same."""
+    out = []
+    if not pr.get('streamingData'):
+        return out
+    for t in pr['captions']['playerCaptionsTracklistRenderer'].get('captionTracks') or []:
+        u = t.get('baseUrl')
+        if not isinstance(u, str):
+            continue
+        exp = urllib.parse.parse_qs(urllib.parse.urlsplit(u).query).get('exp', [])
+        if any(x in e for e in exp for x in ('xpe', 'xpv')):
+            continue
+        out.append({'baseUrl': u, 'languageCode': str(t.get('languageCode') or ''), 'kind': str(t.get('kind') or '')})
+    return out
+
+
 def no_captions(yt_dlp):
     """Drop the player responses' captions before yt-dlp lists them: it builds a URL per auto-caption language x
-    format (~22k urlencode calls, ~30 s of the car's CPU on a long video) and we never use subtitles."""
+    format (~22k urlencode calls, ~30 s of the car's CPU on a long video). The few tracks themselves are kept aside
+    (_caption_tracks) for --subs: always, as a prefetch (extract) does not know whether the play will want them."""
     ie = getattr(getattr(getattr(yt_dlp.extractor, 'youtube', None), '_video', None), 'YoutubeIE', None)
     orig = getattr(ie, '_initial_extract', None)
     if orig is None or getattr(orig, '_no_captions', False):
@@ -1619,9 +1757,17 @@ def no_captions(yt_dlp):
 
     def initial_extract(self, *args, **kw):
         r = orig(self, *args, **kw)
+        vid = args[4] if len(args) > 4 else kw.get('video_id')
+        tracks = []
         for pr in (r[4] if isinstance(r, tuple) and len(r) > 4 and isinstance(r[4], list) else []):
             if isinstance(pr, dict):
+                try:
+                    tracks += caption_tracks(pr)
+                except (KeyError, TypeError, AttributeError, ValueError):
+                    pass  # a layout change: no subtitles, never a failed extraction
                 pr.pop('captions', None)
+        if isinstance(vid, str):
+            _caption_tracks[vid] = tracks  # (replaced, not added to: extract_once's fallback runs this again)
         return r
     initial_extract._no_captions = True
     ie._initial_extract = initial_extract
@@ -1676,10 +1822,14 @@ def extract_once(yt_dlp, a, url):
         try:
             info = yt_dlp.YoutubeDL(p).extract_info(url, download=False, process=False)
             if usable(info, a.avc1):
+                info['rt_captions'] = _caption_tracks.pop(info.get('id'), [])
                 return info
         except Exception:  # noqa: BLE001 - fall back to the default clients
             pass
-    return yt_dlp.YoutubeDL(ydl_params(a, None)).extract_info(url, download=False, process=False)
+    info = yt_dlp.YoutubeDL(ydl_params(a, None)).extract_info(url, download=False, process=False)
+    # in info, so it travels with --info and stream-info.json (fetch then never runs the extractor)
+    info['rt_captions'] = _caption_tracks.pop(info.get('id'), [])
+    return info
 
 
 INFO_MAX_S = 1800  # stream URLs last ~6 h; a prefetch older than this is redone
@@ -1888,7 +2038,7 @@ def plan_stream(a, yt_dlp, url, yv, info):
             'ram_why': ram_why}
 
 
-def fetch_stream(a, meta, plan, audio, done_a):
+def fetch_stream(a, meta, plan, audio, done_a, tsub=None):
     """The video from the fragment at --start-ms, through a PacedReader into the plan's folder, punched behind
     playback; the audio as before, into <dir> (none with --video-only)."""
     w, src, lay, vdir = plan['w'], plan['src'], plan['lay'], plan['dir']
@@ -1944,6 +2094,8 @@ def fetch_stream(a, meta, plan, audio, done_a):
         ta.join()
         if not done_a:
             fail('audio: unfinished')
+    if tsub:
+        tsub.join(timeout=2)   # the captions: 2 s more at most (playback never waited for them)
     emit(ev='done')
     return 0
 
@@ -2003,6 +2155,7 @@ def fetch(a):
     tc = threading.Thread(target=cover, daemon=True)
     if not a.video_only:
         tc.start()
+    tsub = start_captions(a, info)
 
     def udta():
         return tags_udta(meta['title'], meta['channel'], art['cover'])
@@ -2028,7 +2181,7 @@ def fetch(a):
             fail(clock_wrong(e) or f'audio: {ya.params["logger"].last or e}')
 
     if plan:
-        return fetch_stream(a, meta, plan, audio, done_a)
+        return fetch_stream(a, meta, plan, audio, done_a, tsub)
 
     rfd, wfd = os.pipe()
     sys.stdout = io.TextIOWrapper(os.fdopen(wfd, 'wb'))  # yt-dlp writes outtmpl '-' to sys.stdout.buffer
@@ -2068,6 +2221,8 @@ def fetch(a):
     ta.join()
     if not done_a:
         fail('audio: unfinished')
+    if tsub:
+        tsub.join(timeout=2)
     emit(ev='done')
     sys.stdout = _out
     return 0
@@ -2503,6 +2658,7 @@ def main(argv=None):
     ap.add_argument('--budget', type=int, default=0, help='bytes of RAM the stream may plan for (0: the tmpfs free)')
     ap.add_argument('--start-ms', type=int, default=0, help='--stream: from the fragment holding this point')
     ap.add_argument('--video-only', action='store_true', help='--stream: the audio is there already (a restart)')
+    ap.add_argument('--subs', metavar='HL|-', help="fetch: the captions in the app's language HL (-: none) into captions.json")
     a = ap.parse_args(argv)
     if (a.start_ms or a.video_only or a.video_dir) and not a.stream:
         fail('--start-ms, --video-only and --video-dir go with --stream')
