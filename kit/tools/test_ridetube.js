@@ -2407,6 +2407,33 @@ async function subsFrames(x) {
     d.send({ ev: 'captions', id: 'OTHERVID001', lang: 'en', kind: 'manual', cues: [[0, 9000, 'Not this one']] });
     d.send({ ev: 'state', state: 'playing', id: 'OTHERVID002', title: 'Other' }); await sleep(100); await at(3000);
     assert.ok(drew() && texts.indexOf(CUE) < 0 && texts.indexOf('Not this one') < 0 && !boxes.length, 'another video playing: neither its old cue nor a stale one');
+    // the player's Subtitles button (top bar, left of On phone): flips the setting, pink while on; switched on, a service
+    // with subs_toggle is asked for this video's captions, an older one is not; no cap subs: no button
+    const showCtl = async () => { for (let k = 0; k < 10 && disp.pageTargets.every((t) => t.w > 1000); k++) { tgt('ov:bar').run(); await sleep(60); await draw(); } };   // (hidden: every key covers the screen)
+    await showCtl();
+    assert.ok(tgt('ov:subs') && tgt('ov:subs').x < tgt('ov:qr').x, 'the Subtitles button left of On phone: ' + disp.pageTargets.map((t) => t.key));
+    assert.ok(texts.indexOf('Subtitles') >= 0, 'its label');
+    const n0 = d.cmds('subs').length;
+    tgt('ov:subs').run(); await sleep(50); await draw();
+    assert.strictEqual(set.get('subtitles'), false, 'pressed: the setting off');
+    tgt('ov:subs').run(); await sleep(50); await draw();
+    assert.ok(set.get('subtitles') === true && d.cmds('subs').length === n0, 'on again; no subs_toggle cap: nothing asked');
+    d.send({ ev: 'hello', service: '0.7.0', caps: CAPS.concat('subs', 'subs_toggle') }); await sleep(100); await draw(); await showCtl();
+    tgt('ov:subs').run(); await sleep(50); await draw();
+    assert.ok(set.get('subtitles') === false && d.cmds('subs').length === n0, 'off: nothing asked');
+    tgt('ov:subs').run(); await sleep(50); await draw();
+    assert.deepStrictEqual(d.cmds('subs').slice(n0), [{ cmd: 'subs', on: true }], 'on with subs_toggle: this video\'s captions asked');
+    set.set('subtitles', false); set.set('subtitles', true);
+    await sleep(50); assert.strictEqual(d.cmds('subs').length, n0 + 2, 'switched on in the settings sheet: asked too');
+    // the whole top bar (Download, Comments, Ask): in the knob's order, Subtitles between Comments and Download, none
+    // overlapping, all right of Back
+    d.send({ ev: 'hello', service: '0.7.0', caps: CAPS.concat('subs', 'subs_toggle', 'download', 'comments', 'ask') }); await sleep(100); await draw(); await showCtl();
+    const top = disp.pageTargets.filter((t) => /^ov:/.test(t.key) && t.w < 1000 && t.y + t.h / 2 < 120).sort((p, q) => p.x - q.x);
+    assert.deepStrictEqual(top.map((t) => t.key), ['ov:back', 'ov:ask', 'ov:notes', 'ov:subs', 'ov:dl', 'ov:qr'], 'the top bar');
+    assert.ok(top.every((t, k) => !k || t.x >= top[k - 1].x + top[k - 1].w), 'no two overlap: ' + JSON.stringify(top.map((t) => [t.key, t.x, t.w])));
+    assert.ok(['Subtitles', 'Comments', 'Ask'].every((l) => texts.indexOf(l) >= 0), 'labels kept at this width: ' + texts.join('|'));
+    d.send({ ev: 'hello', service: '0.7.0', caps: CAPS }); await sleep(100); await draw(); await showCtl();
+    assert.ok(tgt('ov:qr') && tgt('ov:qr').w < 1000 && !tgt('ov:subs'), 'no cap subs: no button');
     d.send({ ev: 'state', state: 'idle' });
     set.set('subtitles', false);
     Recorder.prototype.roundRect = orr; disp.present = pres;

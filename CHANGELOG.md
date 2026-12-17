@@ -1,5 +1,11 @@
 # Changelog
 
+## App 0.7.4 and service 0.5.15
+
+A Subtitles button in the player.
+
+- The player's top bar has a Subtitles button next to Comments. It turns subtitles on and off for the video you are watching, and it is pink while they are on. The Subtitles setting changes with it. Turned on during a video that started without them, from the button or from Settings, the service now fetches that video's subtitles. Older services show the button but only show subtitles from the next video.
+
 ## App 0.7.3 and service 0.5.14
 
 Subtitles, and a fix for a head unit clock that is days behind.

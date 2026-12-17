@@ -147,7 +147,8 @@ mgu.run({
         model.ytdlpAuto = settings.get('ytdlp_auto') !== false;
         const proxySwitch = followStoreProxy(settings, model);   // the MGU Store's proxy for RideTube too (the address is the Store's)
         model.autoDl = Number(settings.get('auto_download')) || 0;   // (0.6.0) new Subscriptions videos kept on the car, on Wi-Fi
-        settings.onChange((key, value) => { if (key === 'ytdlp_auto') model.setYtdlpAuto(value !== false); proxySwitch(key, value); if (key === 'auto_download') model.setAutoDl(value); });
+        settings.onChange((key, value) => { if (key === 'ytdlp_auto') model.setYtdlpAuto(value !== false); proxySwitch(key, value); if (key === 'auto_download') model.setAutoDl(value);
+            if (key === 'subtitles' && value === true && model.id && model.can('subs') && model.can('subs_toggle')) model.send({ cmd: 'subs', on: true }); });
         let mode = 'home', browse = 'home', dirty = true;   // browse: the list the player goes back to
         // the page's loop (ctx.loop, end of run): input that comes through signals, not the kit, kicks it
         let viewLoop = null;
@@ -407,6 +408,12 @@ mgu.run({
         const subsOn = () => settings.get('subtitles') === true && model.can('subs');
         const subsSetting = settings.schema.find((x) => x.key === 'subtitles') || {};
         subsSetting.hidden = true;
+        // the player's Subtitles button flips the same setting; switched on (button or sheet) during a play that started
+        // without them, the service fetches this video's captions (cap subs_toggle, service 0.5.15)
+        function toggleSubs() {
+            settings.set('subtitles', settings.get('subtitles') !== true);   // (onChange asks the service)
+            dirty = true;
+        }
         function toggleRepeat() { settings.set('repeat', !repeatOn()); model.loop(repeatOn()); dirty = true; labels(); }
         // two arrows chasing round: the Repeat control's glyph (k: its size)
         const repeatGlyph = (cv, x, y, c, k) => {
@@ -1487,9 +1494,9 @@ mgu.run({
          * the page's px (dx, dy). Hidden, the same keys cover the whole screen and only show it again (the
          * controller stays on its key, so a turn or a press wakes it; a tap anywhere too).
          */
-        const OVK = ['ov:back', 'ov:ask', 'ov:notes', 'ov:qr', 'ov:close', 'ov:repeat', 'ov:rw', 'ov:play', 'ov:ff', 'ov:q', 'ov:zoom', 'ov:bar'];
+        const OVK = ['ov:back', 'ov:ask', 'ov:notes', 'ov:subs', 'ov:qr', 'ov:close', 'ov:repeat', 'ov:rw', 'ov:play', 'ov:ff', 'ov:q', 'ov:zoom', 'ov:bar'];
         const ovKeys = () => {
-            const k = OVK.filter((x) => (x !== 'ov:repeat' || canRepeat()) && (x !== 'ov:notes' || (canPane('comments') && model.id)) && (x !== 'ov:ask' || (canPane('ask') && model.id)));
+            const k = OVK.filter((x) => (x !== 'ov:repeat' || canRepeat()) && (x !== 'ov:notes' || (canPane('comments') && model.id)) && (x !== 'ov:subs' || (model.can('subs') && model.id)) && (x !== 'ov:ask' || (canPane('ask') && model.id)));
             const q = k.indexOf('ov:qr');
             return model.can('download') && model.id ? k.slice(0, q).concat('ov:dl', k.slice(q)) : k;
         };
@@ -1659,17 +1666,22 @@ mgu.run({
                 cv.text(label, dlx - 42, by + 9, 24, sv && sv.error ? '#ff8a80' : '#ffffff', Object.assign({}, LIT, { align: 'right' }));
                 tright = dlx - 42 - lw - 24;
             }
-            // left of them, Comments and Ask (the side pane's two modes), each pink while its pane is open
+            // left of them, Subtitles (cap subs, pink while on), then Comments and Ask (the side pane's two modes), each pink
+            // while its pane is open
             if (!model.can('download')) tright = SW - 150 - 42 - cv.textWidth(translate('On phone'), 24, LIT) - 24;
-            [['comments', 'ov:notes', 'Comments', (k, nx) => {
+            [['subs', 'ov:subs', 'Subtitles', (k, nx) => {   // a screen with two caption lines
+                cv.strokeRoundRect(nx - 17, by - 13, 34, 26, 5, 3, k);
+                cv.roundRect(nx - 10, by - 1, 20, 3, 1, k); cv.roundRect(nx - 7, by + 5, 14, 3, 1, k);
+            }], ['comments', 'ov:notes', 'Comments', (k, nx) => {
                 cv.strokeRoundRect(nx - 15, by - 14, 30, 22, 6, 3, k);
                 cv.polyline([[nx - 6, by + 8], [nx - 9, by + 16], [nx + 2, by + 8]], 3, k);
             }], ['ask', 'ov:ask', 'Ask', (k, nx) => sparkle(cv, nx, by, 15, k)]].forEach(([m, key, label, glyph]) => {
-                if (!model.id || !canPane(m)) return;
-                const on = pane && paneMode === m, nx = tright - 30;
-                ctl(key, nx, by, 30, () => togglePane(m), (c) => glyph(on && c === '#ffffff' ? C.red : c, nx));
-                if (pane) { tright = nx - 30 - 24; return; }   // (beside the pane: icons only, the title keeps room)
+                if (!model.id || (m === 'subs' ? !model.can('subs') : !canPane(m))) return;
+                const on = m === 'subs' ? subsOn() : pane && paneMode === m, nx = tright - 30;
+                ctl(key, nx, by, 30, m === 'subs' ? toggleSubs : () => togglePane(m), (c) => glyph(on && c === '#ffffff' ? C.red : c, nx));
                 const nt = translate(label);
+                // beside the pane, or where its label would leave the title under 280 px: icons only
+                if (pane || nx - 42 - cv.textWidth(nt, 24, LIT) - 24 < LX + 96 + 280) { tright = nx - 30 - 24; return; }
                 cv.text(nt, nx - 42, by + 9, 24, on ? C.red : '#ffffff', Object.assign({}, LIT, { align: 'right' }));
                 tright = nx - 42 - cv.textWidth(nt, 24, LIT) - 24;
             });
