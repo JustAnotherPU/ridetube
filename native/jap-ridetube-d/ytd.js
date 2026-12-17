@@ -32,7 +32,7 @@ const VERSION = '0.5.13';   // component.json's (test_ytd.js checks): sent with 
 const BUILT = '2026-11-29';
 // what `hello` says this build answers for real. The frozen names: health, related, hist (feed hist|liked), ytdlp,
 // remote, proxy, stream, download (library, download, remove, auto_download). A package adds its name here (through the integrator) once its command works
-const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask'];
+const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask', 'subs'];
 const LANG_RE = /^[a-z]{2}$/, REGION_RE = /^[A-Z]{2}$/;   // hello's lang ("ru") and region ("RU")
 // the log relay (send_logs posts <REPORT_URL>/v1/report): the only place reports go. MGU_YT_REPORT_URL or opts.reportUrl override it
 const REPORT_URL = 'https://ridetube-logs.ridetube-relay.workers.dev';
@@ -1593,6 +1593,27 @@ Daemon.prototype.sendExtras = function () {
     const c = this.cur;
     if (c) this.emit({ ev: 'extras', id: c.id, chapters: c.chapters || [], segments: (c.segs || []).map((x) => [x.s, x.e, x.cat]) });
 };
+// ---- captions (the play's `subs`): ytfetch.py's captions.json in the video's folder, sent as their own 'captions' event
+// (not in extras), again on status. The fetch uid writes it: read as meta.json is (no symlink, a regular file, 512 KiB at
+// most), malformed cues dropped. Only counts are logged, never the text (Send logs carries the log)
+const CAPTIONS_MAX = 512 << 10, SUBS_RE = /^([a-z]{2}|-)$/, CAPTION_KINDS = ['manual', 'asr', 'tr'];
+Daemon.prototype.loadCaptions = function (id) {
+    const c = this.cur;
+    if (!c || c.id !== id || !c.subs) return;   // subtitles off: nothing read, nothing sent
+    const b = readFetchFile(path.join(c.dir, 'captions.json'), (n) => n <= CAPTIONS_MAX);
+    let j = null;
+    try { j = b && JSON.parse(b.toString('utf8')); } catch (e) { /* never e.message: it quotes the file */ }
+    const cues = j && Array.isArray(j.cues) ? j.cues.filter((q) => Array.isArray(q) && q.length === 3 && typeof q[0] === 'number' && isFinite(q[0]) &&
+        typeof q[1] === 'number' && isFinite(q[1]) && typeof q[2] === 'string') : [];
+    if (!cues.length) return;
+    c.captions = { lang: /^[a-z]{2,3}(-[A-Za-z0-9]{1,8})?$/.test(j.lang) ? j.lang : '', kind: CAPTION_KINDS.indexOf(j.kind) >= 0 ? j.kind : '', cues: cues };
+    this.log('captions: ' + cues.length + ' cues ' + (c.captions.kind || '-') + ' ' + (c.captions.lang || '-'));
+    this.sendCaptions();
+};
+Daemon.prototype.sendCaptions = function () {
+    const c = this.cur;
+    if (c && c.captions) this.emit({ ev: 'captions', id: c.id, lang: c.captions.lang, kind: c.captions.kind, cues: c.captions.cues });
+};
 Daemon.prototype.loadSegments = async function (c) {
     // root's own folder: a sb.json in the video's folder (0.3.x) is the fetch uid's to plant a symlink in, never read
     const sb = path.join(this.opts.cacheDir, SB_DIR), f = path.join(sb, c.id + '.json');
@@ -2047,11 +2068,11 @@ Daemon.prototype.onLine = function (line) {
     switch (m.cmd) {
     case 'prefetch': return this.prefetch(m.id);
     case 'positions': return this.sendPositions();
-    case 'status': this.sendState(); if (this.total) this.emit({ ev: 'time', elapsed: this.elapsed, total: this.total }); this.sendExtras(); return undefined;   // (a restarted app: the playing video's chapters too)
+    case 'status': this.sendState(); if (this.total) this.emit({ ev: 'time', elapsed: this.elapsed, total: this.total }); this.sendExtras(); this.sendCaptions(); return undefined;   // (a restarted app: the playing video's chapters and captions too)
     case 'ytdlp': return typeof m.auto === 'boolean' ? this.setYtdlpAuto(m.auto) : this.sendYtdlp();
     case 'search': return this.search(m.q);
     case 'thumb': return this.thumb(m.id);
-    case 'play': return this.play(m.id, m.rect, !!m.fill, m.at, m.quality, m.skip, undefined, m.noUpscale === true, m.next);
+    case 'play': return this.play(m.id, m.rect, !!m.fill, m.at, m.quality, m.skip, undefined, m.noUpscale === true, m.next, m.subs === true ? this.hl || '-' : null);
     case 'pause': return this.pause();
     case 'resume': return this.resume();
     case 'seek': return this.seek(m.ms);
@@ -2083,7 +2104,7 @@ Daemon.prototype.onLine = function (line) {
     case 'remote': return this.remote(m.on, m.lang);   // 0.4.1
     case 'proxy': return this.proxy(m.mode);
     case 'library': return this.sendLibrary();   // 0.5.0
-    case 'download': return this.download(m.id, m.meta, m.quality);
+    case 'download': return this.download(m.id, m.meta, m.quality, m.subs === true ? this.hl || '-' : null);
     case 'remove': return this.remove(m.id);
     case 'auto_download': return this.setAutoMax(m.max);
     default: return this.emit({ ev: 'error', msg: 'unknown cmd ' + m.cmd });
@@ -2679,14 +2700,14 @@ Daemon.prototype.downloadTick = function () {
     this.pumpDownload();
     if (this.client && JSON.stringify(this.libraryItems()) !== this.libSig) this.sendLibrary();
 };
-Daemon.prototype.download = function (id, meta, quality) {
+Daemon.prototype.download = function (id, meta, quality, subs) {
     if (!isVid(id)) return this.emit({ ev: 'error', msg: 'bad id' });
     const m = meta && typeof meta === 'object' ? meta : {}, was = this.savedMeta(id) || {}, f = readMeta(path.join(this.opts.cacheDir, id), id);
     const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
     try {   // asked by hand: no longer an auto one, nor a failed one
         this.writeSaved(id, { title: (f.title !== id && f.title) || str(m.title, 300) || was.title || id, channel: f.channel || str(m.channel, 200) || was.channel || '',
             duration_s: f.duration_s || (Number(m.duration_s) > 0 ? Math.round(Number(m.duration_s)) : null) || was.duration_s || null,
-            height: qualityHeight(quality, readJson(this.opts.leaseFile)), at: Date.now() });
+            height: qualityHeight(quality, readJson(this.opts.leaseFile)), at: Date.now(), subs: subs || undefined });
     } catch (e) { this.log('download ' + id + ': ' + e.message); return this.sendLibrary(); }
     (this.dlFails || (this.dlFails = {}))[id] = 0;
     this.log('download asked: ' + id);
@@ -2744,7 +2765,8 @@ Daemon.prototype.pumpDownload = function () {
         mkdirp(dir);
         fs.chmodSync(dir, VIDEO_DIR_MODE);
         this.chownFetch(dir);
-        child = this.spawnJob(['fetch', '--cache-dir', this.ytc(), '--height', String(next.height || 720)].concat(this.avc1Only ? ['--avc1'] : [], this.pyzArgs(), ['--', id, dir]));
+        const subs = SUBS_RE.test(next.subs) ? ['--subs', next.subs] : [];   // (the language the app had when it asked)
+        child = this.spawnJob(['fetch', '--cache-dir', this.ytc(), '--height', String(next.height || 720)].concat(this.avc1Only ? ['--avc1'] : [], subs, this.pyzArgs(), ['--', id, dir]));
     } catch (e) {
         return failed(e);
     }
@@ -2760,7 +2782,7 @@ Daemon.prototype.pumpDownload = function () {
         } else if (e.ev === 'video' && Number(e.pct) >= 0 && this.dl === d) {
             d.pct = Math.min(99, Math.round(Number(e.pct)));
             if (d.pct - sentPct >= 5) { sentPct = d.pct; this.sendLibrary(); }
-        }
+        } else if (e.ev === 'captions') this.loadCaptions(id);   // (only if that video is the one playing: never while a download runs)
     }));
     readline.createInterface({ input: child.stderr }).on('line', (l) => this.log('ytfetch (download): ' + l));
     child.on('error', (e) => { err = err || e.message; });
@@ -3032,7 +3054,7 @@ Daemon.prototype.pruneThumbs = function (tdir) {
 // head-up display's list (hudList); at most HUD_NEXT, kept over quality restarts.
 // Every play keeps its start in this.restart until its first tick puts it there; a pause, resume, seek (or fill) sent
 // meanwhile changes it (the last word counts), a stop or another play replaces it.
-Daemon.prototype.play = async function (id, rect, fill, at, quality, skip, restore, noUpscale, next) {
+Daemon.prototype.play = async function (id, rect, fill, at, quality, skip, restore, noUpscale, next, subs) {
     if (!isVid(id)) return this.emit({ ev: 'error', msg: 'bad id' });
     if (!/^\d{2,4}x\d{2,4}$/.test(String(rect))) rect = '1280x720';
     const own = restore || { ms: 0, paused: false, height: qualityHeight(quality, readJson(this.opts.leaseFile)) };
@@ -3054,7 +3076,7 @@ Daemon.prototype.play = async function (id, rect, fill, at, quality, skip, resto
     let chapters;
     try { chapters = mb ? JSON.parse(mb.toString('utf8')).chapters : undefined; } catch (e) { /* none */ }
     this.cur = { id: id, title: meta0.title, durationMs: meta0.duration_s > 0 ? meta0.duration_s * 1000 : undefined, dir: dir, rect: rect, fill: fill, noUpscale: !!noUpscale, gen: gen, height: qualityHeight(quality, readJson(this.opts.leaseFile)),
-        skip: Array.isArray(skip) ? skip.filter((x) => typeof x === 'string') : null, chapters: chapters, next: hudNext(next) };
+        skip: Array.isArray(skip) ? skip.filter((x) => typeof x === 'string') : null, chapters: chapters, next: hudNext(next), subs: SUBS_RE.test(subs) ? subs : null };
     const was = this.positions()[id];
     // the furthest of where it was left here and YouTube's own position (at: another device's): seek there on the first tick
     if (!restore && !own.sought) own.ms = !this.opts.resume ? 0 : Math.max(was && !was.done && was.ms > 10000 ? was.ms : 0, Number(at) > 10000 ? Math.floor(Number(at)) : 0);
@@ -3101,7 +3123,7 @@ Daemon.prototype.play = async function (id, rect, fill, at, quality, skip, resto
             }
         }
         if (gen !== this.gen) return undefined;
-    }
+    } else this.loadCaptions(id);   // cached or downloaded: its captions.json, if any (an unplayable folder's is wiped with it)
     try { const now = new Date(); fs.utimesSync(dir, now, now); } catch (e) { /* LRU recency only */ }
     this.sendExtras();
     this.loadSegments(this.cur).catch((e) => this.log('sponsorblock: ' + e));
@@ -3267,7 +3289,8 @@ Daemon.prototype.fetchVideo = function (id, dir, how, at) {
         const sargs = !stream ? [] : ['--stream', this.opts.streamAheadMs + ',' + this.opts.streamBehindMs]
             .concat(vram ? ['--video-dir', vram, '--budget', String(this.opts.ramBudget)] : [], startMs > 0 ? ['--start-ms', String(startMs)] : [],
                 at && at.videoOnly ? ['--video-only'] : []);
-        const child = this.spawnJob(['fetch', '--cache-dir', this.ytc(), '--height', String(this.cur.height || 720)].concat(this.avc1Only ? ['--avc1'] : [], info, sargs, this.pyzArgs(), ['--', id, dir]));
+        const child = this.spawnJob(['fetch', '--cache-dir', this.ytc(), '--height', String(this.cur.height || 720)].concat(this.avc1Only ? ['--avc1'] : [], info, sargs,
+            c.subs ? ['--subs', c.subs] : [], this.pyzArgs(), ['--', id, dir]));
         if (child.stdin) child.stdin.on('error', () => { /* it ended: close says */ });
         this.fetcher = child;
         this.preparing = id;
@@ -3328,7 +3351,8 @@ Daemon.prototype.fetchVideo = function (id, dir, how, at) {
                 if (m.title) this.cur.title = String(m.title);
                 if (m.duration_s > 0) this.cur.durationMs = m.duration_s * 1000;
                 if (Array.isArray(m.chapters)) this.cur.chapters = m.chapters;
-            } else if (m.ev === 'audio') pct(0.7 * (Number(m.pct) || 0));
+            } else if (m.ev === 'captions') this.loadCaptions(id);
+            else if (m.ev === 'audio') pct(0.7 * (Number(m.pct) || 0));
             else if (m.ev === 'audio_head' && Number(m.ms) > 0) { if (head === null) { head = Number(m.ms); pct(70); } }
             else if (m.ev === 'audio_ready') {
                 audio = true;
@@ -3702,7 +3726,7 @@ Daemon.prototype.refetch = async function (quality, h) {
     await this.stop(null);
     if (this.restart !== restore) return undefined;   // stopped, replaced or asked again meanwhile: this one is cancelled
     this.rmTree(c.dir);
-    return this.play(c.id, c.rect, c.fill, null, quality, c.skip, restore, c.noUpscale, c.next);
+    return this.play(c.id, c.rect, c.fill, null, quality, c.skip, restore, c.noUpscale, c.next, c.subs);
 };
 
 // ---- MediaPlayer events

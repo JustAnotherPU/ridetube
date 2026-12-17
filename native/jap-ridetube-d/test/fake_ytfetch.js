@@ -14,7 +14,10 @@
 // go in <dir>. Its video events' ms start at from_ms (a spill: 0) (+5000, +12000). --video-only: no audio steps or files. Every stdin line after
 // the job (the daemon's "pos <ms>") is appended to <ctl>.stdin (emptied when a job starts). <ctl> "trim" while running: one
 // {ev:trim, ms:30000, bytes:1048576}. A done ends the process even with stdin open. <ctl>.slow: SIGTERM exits only after that many ms.
+// --subs <hl>: after meta, captions.json in <dir> (CAPTIONS: text ZZSENTINEL, two good cues among bad ones) and {ev:captions, n, lang, kind}
+// (never the text); <ctl>.captions "link": captions.json is a symlink to such a file instead.
 const fs = require('fs');
+const CAPTIONS = { lang: 'en', kind: 'manual', cues: [[0, 1000, 'ZZSENTINEL one'], ['x', 2000, 'bad'], [1500, 2500, 'ZZSENTINEL two\nline'], [3000, 4000], [5000, 6000, 7]] };
 const path = require('path');
 const readline = require('readline');
 const ctl = process.argv[2];
@@ -57,6 +60,13 @@ const failStart = () => { if (start === 'fail') { say({ ev: 'error', msg: 'boom'
 const steps = [
     () => { fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ id: id, title: 'Fetched ' + id, channel: 'C', duration_s: 600 })); say({ ev: 'meta', title: 'Fetched ' + id, duration_s: 600 }); }
 ];
+if (argOf('--subs')) steps.push(() => {
+    const f = path.join(dir, 'captions.json');
+    let how = '';
+    try { how = fs.readFileSync(ctl + '.captions', 'utf8').trim(); } catch (e) { /* a plain file */ }
+    if (how === 'link') { fs.writeFileSync(ctl + '.captions.json', JSON.stringify(CAPTIONS)); fs.symlinkSync(ctl + '.captions.json', f); } else fs.writeFileSync(f, JSON.stringify(CAPTIONS));
+    say({ ev: 'captions', n: 2, lang: 'en', kind: 'manual' });
+});
 if (stream && !spill) steps.push(() => { failStart(); if (!fs.existsSync(vdir)) fs.mkdirSync(vdir); say({ ev: 'stream', ahead_ms: 120000, behind_ms: behind, need: 5000000, video_bytes: 20000000, from_ms: fromMs, fragment: Math.floor(fromMs / 4000) + 1, fragments: 150, dir: vdir, stored: ram ? 'ram' : 'flash', codec: 'h264' }); });
 if (!videoOnly) steps.push(
     () => { failStart(); fs.writeFileSync(path.join(dir, 'audio.m4a.part'), 'a'); say({ ev: 'audio', pct: 50 }); },

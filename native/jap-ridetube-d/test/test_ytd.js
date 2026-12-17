@@ -1846,6 +1846,103 @@ async function main() {
         await c.waitFor((x) => x.ev === 'state' && x.state === 'idle');
     });
 
+    // ---- subtitles v1 (the play's `subs`): --subs on the fetch, captions.json read as meta.json is, its text never logged
+    const SUBS_CUES = [[0, 1000, 'ZZSENTINEL one'], [1500, 2500, 'ZZSENTINEL two\nline']];
+    const hasSentinel = (s) => String(s).indexOf('ZZSENTINEL') >= 0;
+    await t('subtitles: play subs:true -> --subs <hello lang> (none: -) on the fetch, the cues to the app (bad ones dropped), again on status, not in extras; never the text in the log or Send logs; a symlink not followed; no subs: no --subs', async () => {
+        assert.ok(CAPS.indexOf('subs') >= 0, 'cap subs');
+        c.clear();
+        c.send({ cmd: 'hello', app: '0.7.0', lang: 'de' });
+        await waitUntil(() => d.hl === 'de');
+        fs.writeFileSync(ctl, ''); setMode('ok');
+        const id = 'SUBSVIDEO01', n = logs.length;
+        c.clear();
+        c.send({ cmd: 'play', id: id, rect: '1280x720', subs: true });
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'playing', 4000);
+        const argv = fetchLog().argv;
+        assert.ok(argv.indexOf('--subs') > 0 && argv[argv.indexOf('--subs') + 1] === 'de', argv.join(' '));
+        assert.deepStrictEqual(argv.slice(-3), ['--', id, path.join(cache, id)]);
+        const want = { ev: 'captions', id: id, lang: 'en', kind: 'manual', cues: SUBS_CUES };
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'captions'), want);
+        assert.ok(logs.slice(n).indexOf('captions: 2 cues manual en') >= 0, logs.slice(n).join(' | '));
+        c.evs.filter((x) => x.ev === 'extras').forEach((x) => assert.deepStrictEqual(Object.keys(x).sort(), ['chapters', 'ev', 'id', 'segments'], 'not in extras'));
+        c.clear();
+        c.send({ cmd: 'status' });
+        assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'captions'), want, 'again on status');
+        // the app got the text; the ring, the log and a report (Send logs) never do; the count line does (the control)
+        assert.ok(!d.ring.some(hasSentinel) && !logs.some(hasSentinel), 'no caption text in the log');
+        assert.ok(d.ring.some((l) => l.indexOf('captions: 2 cues manual en') > 0), 'the count line is in the ring');
+        const rep = d.report('0.7.0', []).log;
+        assert.ok(rep.indexOf('captions: 2 cues') >= 0 && !hasSentinel(rep), 'report');
+        yt.calls.length = 0;
+        c.send({ cmd: 'send_logs', app: '0.7.0' });
+        await c.waitFor((x) => /^logs_/.test(x.ev), 15000);
+        const posted = yt.calls.filter((x) => /\/v1\/report$/.test(x.url)).map((x) => JSON.stringify(x.body));
+        assert.strictEqual(posted.length, 1, 'one report posted');
+        assert.ok(posted[0].indexOf('captions: 2 cues') >= 0 && !hasSentinel(posted[0]), 'Send logs');
+        c.send({ cmd: 'stop' });
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'idle');
+        // no language from hello (zh-CN): --subs -; ytfetch says captions but captions.json is a symlink: not followed, nothing sent
+        d.hl = null;
+        fs.writeFileSync(ctl + '.captions', 'link');
+        c.clear();
+        c.send({ cmd: 'play', id: 'SUBSVIDEO02', rect: '1280x720', subs: true });
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'playing', 4000);
+        const argv2 = fetchLog().argv;
+        assert.ok(argv2.indexOf('--subs') > 0 && argv2[argv2.indexOf('--subs') + 1] === '-', argv2.join(' '));
+        await sleep(200);
+        assert.ok(fs.lstatSync(path.join(cache, 'SUBSVIDEO02', 'captions.json')).isSymbolicLink(), 'the fake made the link');
+        assert.ok(!c.evs.some((x) => x.ev === 'captions') && !d.cur.captions, 'a symlink is not read');
+        fs.unlinkSync(ctl + '.captions');
+        c.send({ cmd: 'stop' });
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'idle');
+        // no subs: no --subs at all (so ytfetch.py fetches no captions), nothing sent
+        d.hl = 'de';
+        await fetchPlay('SUBSVIDEO03');
+        assert.strictEqual(fetchLog().argv.indexOf('--subs'), -1, fetchLog().argv.join(' '));
+        await sleep(200);
+        assert.ok(!c.evs.some((x) => x.ev === 'captions') && !fs.existsSync(path.join(cache, 'SUBSVIDEO03', 'captions.json')));
+        c.send({ cmd: 'stop' });
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'idle');
+        d.hl = null;
+        ['SUBSVIDEO01', 'SUBSVIDEO02', 'SUBSVIDEO03'].forEach((x) => rmrf(path.join(cache, x)));
+    });
+
+    await t('subtitles: a cached play sends its captions.json (no fetch); subs off: nothing; over 512 KiB, a symlink or malformed: nothing, and never the text in the log', async () => {
+        const id = 'SUBSCACHE01', dir = mkVideo(id), f = path.join(dir, 'captions.json');
+        const cue = (text) => JSON.stringify({ lang: 'fr', kind: 'asr', cues: [[10, 20, text], [30, 40, null]] });
+        const play = async (subs) => {
+            c.clear();
+            c.send({ cmd: 'play', id: id, rect: '1280x720', subs: subs });
+            await c.waitFor((x) => x.ev === 'state' && x.state === 'playing', 4000);
+            await sleep(100);
+            return c.evs.filter((x) => x.ev === 'captions');
+        };
+        fs.writeFileSync(f, cue('ZZSENTINEL cached'));
+        fs.writeFileSync(ctl + '.log', '{}');   // (a fetch would write its own)
+        assert.deepStrictEqual(await play(true), [{ ev: 'captions', id: id, lang: 'fr', kind: 'asr', cues: [[10, 20, 'ZZSENTINEL cached']] }]);
+        assert.deepStrictEqual(fetchLog(), {}, 'no fetch');
+        assert.deepStrictEqual(await play(undefined), [], 'subs off: nothing sent');
+        assert.strictEqual(d.cur.captions, undefined, 'nor read');
+        fs.writeFileSync(f, cue('ZZSENTINEL ' + 'x'.repeat(512 << 10)));
+        assert.deepStrictEqual(await play(true), [], 'over 512 KiB');
+        fs.writeFileSync(f, cue('y'.repeat((512 << 10) - cue('').length)));
+        assert.strictEqual(fs.statSync(f).size, 512 << 10);
+        assert.strictEqual((await play(true)).length, 1, 'exactly 512 KiB is read (the control)');
+        const real = path.join(tmp, 'captions-elsewhere.json');
+        fs.writeFileSync(real, cue('ZZSENTINEL linked'));
+        fs.unlinkSync(f); fs.symlinkSync(real, f);
+        assert.deepStrictEqual(await play(true), [], 'a symlink is not followed');
+        fs.unlinkSync(f); fs.writeFileSync(f, '{"lang":"fr","cues":[[1,2,"ZZSENTINEL broken"');
+        assert.deepStrictEqual(await play(true), [], 'malformed');
+        fs.writeFileSync(f, JSON.stringify({ lang: 'ZZSENTINEL', kind: 'ZZSENTINEL', cues: [[1, 2, 'ok']] }));
+        assert.deepStrictEqual(await play(true), [{ ev: 'captions', id: id, lang: '', kind: '', cues: [[1, 2, 'ok']] }], 'an odd lang / kind is dropped');
+        assert.ok(!d.ring.some(hasSentinel) && !logs.some(hasSentinel), 'no caption text (nor a parse error quoting it) in the log');
+        c.send({ cmd: 'stop' });
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'idle');
+        rmrf(dir);
+    });
+
     await t('auth_status with no account: signed out', async () => {
         c.clear();
         c.send({ cmd: 'auth_status' });
@@ -2614,8 +2711,8 @@ async function main() {
     });
 
     await t('hello: service version and caps; lang / region kept for the connection; a bad one dropped, never refused', async () => {
-        const FROZEN = ['health', 'related', 'hist', 'ytdlp', 'remote', 'proxy', 'stream', 'download', 'loop', 'comments', 'summary', 'ask'];
-        assert.deepStrictEqual(CAPS, ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask'], 'what of the protocol answers for real (WP1: related, hist; WP4: health; WP9: remote; WP6: ytdlp; 0.5.0: download; 0.5.3: proxy, store or off; 0.5.8: loop; 0.5.9: comments, summary, ask)');
+        const FROZEN = ['health', 'related', 'hist', 'ytdlp', 'remote', 'proxy', 'stream', 'download', 'loop', 'comments', 'summary', 'ask', 'subs'];
+        assert.deepStrictEqual(CAPS, ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask', 'subs'], 'what of the protocol answers for real (WP1: related, hist; WP4: health; WP9: remote; WP6: ytdlp; 0.5.0: download; 0.5.3: proxy, store or off; 0.5.8: loop; 0.5.9: comments, summary, ask; subtitles v1: subs)');
         assert.ok(CAPS.every((x) => FROZEN.indexOf(x) >= 0), 'caps only from the frozen names');
         c.clear();
         c.send({ cmd: 'hello', app: '0.4.0', lang: 'ru', region: 'RU' });
@@ -5009,6 +5106,35 @@ async function main() {
             assert.deepStrictEqual(it.map((x) => x.title), ['Fetched DLVIDEO0002', 'Fetched DLVIDEO0001'], 'named from the fetch\'s meta.json once there');
             assert.ok(isPlayable(vdir('DLVIDEO0002')));
             await waitUntil(() => fs.existsSync(path.join(dcache, 'thumbs', 'DLVIDEO0001.rgba')) && fs.existsSync(path.join(dcache, 'thumbs', 'DLVIDEO0002.rgba')));
+        });
+
+        await t('subtitles: download subs:true -> its marker keeps hello\'s lang, its fetch gets --subs <lang>; none without; nothing sent while nothing plays; played later: its captions.json sent', async () => {
+            const argv = () => JSON.parse(fs.readFileSync(dctl + '.log', 'utf8')).argv;
+            try {   // (failed: the fake download must not run on, every later download test would wait behind it)
+                dc.send({ cmd: 'hello', app: '0.7.0', lang: 'fr' });
+                await waitUntil(() => dd.hl === 'fr');
+                fs.writeFileSync(dctl, '');
+                send({ cmd: 'download', id: 'SUBSDLVID01', meta: { title: 'S' }, subs: true });
+                await waitUntil(() => dd.dl && dd.dl.id === 'SUBSDLVID01' && fs.existsSync(path.join(vdir('SUBSDLVID01'), 'captions.json')));
+                assert.strictEqual(marker('SUBSDLVID01').subs, 'fr', 'in the marker (the queue, a reboot)');
+                const a = argv();
+                assert.ok(a.indexOf('--subs') > 0 && a[a.indexOf('--subs') + 1] === 'fr', a.join(' '));
+                await sleep(200);
+                assert.ok(!dc.evs.some((x) => x.ev === 'captions'), 'nothing playing: nothing sent');
+                fs.writeFileSync(dctl, 'done');
+                await ready('SUBSDLVID01');
+                send({ cmd: 'download', id: 'NOSUBSDLV01', meta: { title: 'N' } });
+                await ready('NOSUBSDLV01');
+                assert.strictEqual(argv().indexOf('--subs'), -1, argv().join(' '));
+                assert.strictEqual(marker('NOSUBSDLV01').subs, undefined);
+                send({ cmd: 'play', id: 'SUBSDLVID01', rect: '1280x720', subs: true });
+                assert.deepStrictEqual(await dc.waitFor((x) => x.ev === 'captions', 4000), { ev: 'captions', id: 'SUBSDLVID01', lang: 'en', kind: 'manual', cues: SUBS_CUES });
+                send({ cmd: 'stop' });
+                await dc.waitFor((x) => x.ev === 'state' && x.state === 'idle');
+                dd.hl = null;
+                ['SUBSDLVID01', 'NOSUBSDLV01'].forEach((id) => dc.send({ cmd: 'remove', id: id }));
+                await lib((x) => !x.some((y) => y.id === 'SUBSDLVID01' || y.id === 'NOSUBSDLV01'));
+            } finally { fs.writeFileSync(dctl, 'done'); dd.hl = null; }
         });
 
         await t('downloads: none starts under 4 GB free (nor when the free space cannot be read); the item says so', async () => {
