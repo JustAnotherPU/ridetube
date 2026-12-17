@@ -2003,6 +2003,68 @@ async function main() {
             [dir, dir2].forEach(rmrf);
         }
     });
+    await t('subtitles: `subs` {on} during a play that started without them -> its captions job (hello\'s lang) and cues; again: the cues, no second job; nothing playing or off: nothing', async () => {
+        const capLog = () => { try { return JSON.parse(fs.readFileSync(ctl + '.capjob.log', 'utf8')); } catch (e) { return null; } };
+        const id = 'SUBSTOGVID1', dir = mkVideo(id);
+        const clean = () => [ctl + '.capjob', ctl + '.capjob.log'].forEach((f) => { try { fs.unlinkSync(f); } catch (e) { /* none */ } });
+        try {
+            clean();
+            c.send({ cmd: 'hello', app: '0.7.4', lang: 'de' });
+            assert.ok((await c.waitFor((x) => x.ev === 'hello')).caps.indexOf('subs_toggle') >= 0, 'the cap');
+            c.send({ cmd: 'subs', on: true });   // nothing playing
+            await sleep(200);
+            assert.ok(!d.captioning && capLog() === null, 'nothing playing: no job');
+            c.clear();
+            c.send({ cmd: 'play', id: id, rect: '1280x720' });
+            await c.waitFor((x) => x.ev === 'state' && x.state === 'playing', 4000);
+            c.send({ cmd: 'subs', on: false });
+            await sleep(300);
+            assert.ok(!d.captioning && capLog() === null && !d.cur.subs, 'off: nothing');
+            c.send({ cmd: 'subs', on: true });
+            assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'captions', 4000), { ev: 'captions', id: id, lang: 'en', kind: 'manual', cues: SUBS_CUES });
+            const a = capLog().argv;
+            assert.ok(a[0] === 'captions' && a[a.indexOf('--subs') + 1] === 'de' && a.slice(-2).join() === id + ',' + dir, a.join(' '));
+            await waitUntil(() => !d.captioning);
+            fs.unlinkSync(ctl + '.capjob.log');
+            c.clear();
+            c.send({ cmd: 'subs', on: true });
+            assert.strictEqual((await c.waitFor((x) => x.ev === 'captions', 4000)).id, id, 'on again: the cues again');
+            await sleep(300);
+            assert.ok(capLog() === null, 'no second job');
+        } finally {
+            clean();
+            if (d.cur) { c.send({ cmd: 'stop' }); await c.waitFor((x) => x.ev === 'state' && x.state === 'idle').catch(() => undefined); }
+            d.hl = null;
+            rmrf(dir);
+        }
+    });
+    await t('subtitles: `subs` {on} during a streamed play -> the captions job into its folder, the cues; a quality restart then fetches with --subs', async () => {
+        const capLog = () => { try { return JSON.parse(fs.readFileSync(ctl + '.capjob.log', 'utf8')); } catch (e) { return null; } };
+        const id = 'SUBSTOGSTR1', dir = path.join(cache, id);
+        const clean = () => [ctl + '.capjob', ctl + '.capjob.log'].forEach((f) => { try { fs.unlinkSync(f); } catch (e) { /* none */ } });
+        try {
+            clean();
+            fs.writeFileSync(ctl, ''); setMode('ok');
+            c.send({ cmd: 'hello', app: '0.7.4', lang: 'de' });
+            await waitUntil(() => d.hl === 'de');
+            await fetchPlay(id);
+            assert.strictEqual(fetchLog().argv.indexOf('--subs'), -1, 'started without subs');
+            c.send({ cmd: 'subs', on: true });
+            assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'captions', 4000), { ev: 'captions', id: id, lang: 'en', kind: 'manual', cues: SUBS_CUES });
+            const a = capLog().argv;
+            assert.ok(a[0] === 'captions' && a[a.indexOf('--subs') + 1] === 'de' && a.slice(-2).join() === id + ',' + dir, a.join(' '));
+            c.clear();
+            c.send({ cmd: 'quality', quality: '480' });
+            await c.waitFor((x) => x.ev === 'state' && x.state === 'playing', 4000);
+            const f = fetchLog().argv;
+            assert.ok(f[f.indexOf('--height') + 1] === '480' && f[f.indexOf('--subs') + 1] === 'de', f.join(' '));
+        } finally {
+            clean();
+            if (d.cur) { c.send({ cmd: 'stop' }); await c.waitFor((x) => x.ev === 'state' && x.state === 'idle').catch(() => undefined); }
+            d.hl = null;
+            rmrf(dir);
+        }
+    });
 
     await t('auth_status with no account: signed out', async () => {
         c.clear();
@@ -2772,8 +2834,8 @@ async function main() {
     });
 
     await t('hello: service version and caps; lang / region kept for the connection; a bad one dropped, never refused', async () => {
-        const FROZEN = ['health', 'related', 'hist', 'ytdlp', 'remote', 'proxy', 'stream', 'download', 'loop', 'comments', 'summary', 'ask', 'subs'];
-        assert.deepStrictEqual(CAPS, ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask', 'subs'], 'what of the protocol answers for real (WP1: related, hist; WP4: health; WP9: remote; WP6: ytdlp; 0.5.0: download; 0.5.3: proxy, store or off; 0.5.8: loop; 0.5.9: comments, summary, ask; subtitles v1: subs)');
+        const FROZEN = ['health', 'related', 'hist', 'ytdlp', 'remote', 'proxy', 'stream', 'download', 'loop', 'comments', 'summary', 'ask', 'subs', 'subs_toggle'];
+        assert.deepStrictEqual(CAPS, ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask', 'subs', 'subs_toggle'], 'what of the protocol answers for real (WP1: related, hist; WP4: health; WP9: remote; WP6: ytdlp; 0.5.0: download; 0.5.3: proxy, store or off; 0.5.8: loop; 0.5.9: comments, summary, ask; subtitles v1: subs; 0.5.15: subs_toggle)');
         assert.ok(CAPS.every((x) => FROZEN.indexOf(x) >= 0), 'caps only from the frozen names');
         c.clear();
         c.send({ cmd: 'hello', app: '0.4.0', lang: 'ru', region: 'RU' });

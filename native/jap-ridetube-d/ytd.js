@@ -26,13 +26,13 @@ const MEDIA_FILES = ['audio.m4a', 'index.bin', 'video.h264'];
 const VIDEO_DIR_MODE = 0o711;
 // thumb.rgba length -> [w, h]: 160x90 in caches from older proxies, 320x180 since 0.1.6
 const THUMB_SIZES = { 57600: [160, 90], 230400: [320, 180] };
-const VERSION = '0.5.14';   // component.json's (test_ytd.js checks): sent with a log report
+const VERSION = '0.5.15';   // component.json's (test_ytd.js checks): sent with a log report
 // the day this build was released (UTC), bumped with VERSION at each release (tools/release.py refuses one in the
 // future). A head unit clock before it is provably wrong: only then does TLS skip the certificate dates (certTime)
 const BUILT = '2026-11-29';
 // what `hello` says this build answers for real. The frozen names: health, related, hist (feed hist|liked), ytdlp,
 // remote, proxy, stream, download (library, download, remove, auto_download). A package adds its name here (through the integrator) once its command works
-const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask', 'subs'];
+const CAPS = ['related', 'hist', 'health', 'remote', 'ytdlp', 'download', 'proxy', 'loop', 'comments', 'summary', 'ask', 'subs', 'subs_toggle'];
 const LANG_RE = /^[a-z]{2}$/, REGION_RE = /^[A-Z]{2}$/;   // hello's lang ("ru") and region ("RU")
 // the log relay (send_logs posts <REPORT_URL>/v1/report): the only place reports go. MGU_YT_REPORT_URL or opts.reportUrl override it
 const REPORT_URL = 'https://ridetube-logs.ridetube-relay.workers.dev';
@@ -1631,6 +1631,18 @@ Daemon.prototype.fetchCaptions = function (id) {
         this.log('captions job: ' + id + ' exit ' + (sig || code));
     });
 };
+// `subs` {on: true} (cap subs_toggle): Subtitles switched on in the player while a video plays that started without them:
+// its captions.json if there, else the captions job (as a cached play's). Already on: the captions again. Off: the app
+// only stops drawing them
+Daemon.prototype.subsToggle = function (on) {
+    const c = this.cur;
+    if (!on || !c) return;
+    if (c.subs) { this.sendCaptions(); return; }
+    c.subs = this.hl || '-';
+    this.log('subs on');
+    this.loadCaptions(c.id);
+    this.fetchCaptions(c.id);
+};
 Daemon.prototype.killCaptions = function () {
     if (this.captioning) { try { this.captioning.child.kill('SIGKILL'); } catch (e) { /* gone */ } this.captioning = null; }
 };
@@ -2103,6 +2115,7 @@ Daemon.prototype.onLine = function (line) {
     case 'stop': return this.stop('idle');
     case 'video': return this.setVideo(!!m.on);
     case 'fill': return this.setFill(!!m.on);
+    case 'subs': return this.subsToggle(m.on === true);   // 0.5.15
     case 'loop': this.loop = !!m.on; this.log('loop ' + (this.loop ? 'on' : 'off')); return undefined;
     case 'quality': return this.requality(m.quality);
     case 'auth': return this.account.start();
