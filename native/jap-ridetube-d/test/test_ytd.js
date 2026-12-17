@@ -1943,6 +1943,67 @@ async function main() {
         rmrf(dir);
     });
 
+    await t('subtitles: a cached play with subs and no captions.json -> one captions job (--subs <lang>, its folder), its cues to the app, only its exit logged; captions.json there or subs off: no job; a new play and a stop kill a running one', async () => {
+        const capLog = () => { try { return JSON.parse(fs.readFileSync(ctl + '.capjob.log', 'utf8')); } catch (e) { return null; } };
+        const id = 'SUBSJOBVID1', dir = mkVideo(id), id2 = 'SUBSJOBVID2', dir2 = mkVideo(id2);
+        const play = async (vid, subs) => {
+            c.clear();
+            c.send({ cmd: 'play', id: vid, rect: '1280x720', subs: subs });
+            await c.waitFor((x) => x.ev === 'state' && x.state === 'playing', 4000);
+        };
+        const want = { ev: 'captions', id: id, lang: 'en', kind: 'manual', cues: SUBS_CUES };
+        const clean = () => [ctl + '.capjob', ctl + '.capjob.log'].forEach((f) => { try { fs.unlinkSync(f); } catch (e) { /* none */ } });
+        try {
+            clean();
+            c.send({ cmd: 'hello', app: '0.7.0', lang: 'de' });
+            await waitUntil(() => d.hl === 'de');
+            const n = logs.length;
+            await play(id, undefined);
+            assert.ok(!d.captioning, 'subs off: no job');
+            await sleep(300);
+            assert.strictEqual(capLog(), null, 'subs off: no job');
+            await play(id, true);   // (the control: the same folder with subs)
+            assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'captions', 4000), want);
+            const a = capLog().argv;
+            assert.ok(a[0] === 'captions' && a[a.indexOf('--subs') + 1] === 'de', a.join(' '));
+            assert.deepStrictEqual(a.slice(-3), ['--', id, dir]);
+            await waitUntil(() => logs.indexOf('captions job: ' + id + ' exit 0') >= 0);
+            assert.ok(!d.captioning, 'done');
+            assert.ok(!d.ring.some(hasSentinel) && !logs.some(hasSentinel), 'no caption text, nor its stderr, in the log');
+            assert.ok(logs.slice(n).every((l) => !/^captions job/.test(l) || /^captions job: SUBSJOBVID1 exit 0$/.test(l)), logs.slice(n).join(' | '));
+            fs.unlinkSync(ctl + '.capjob.log');
+            await play(id, true);
+            assert.deepStrictEqual(await c.waitFor((x) => x.ev === 'captions', 4000), want, 'read from the file it wrote');
+            assert.ok(!d.captioning, 'captions.json there: no job');
+            await sleep(300);
+            assert.strictEqual(capLog(), null, 'captions.json there: no job');
+            // a job still running: killed by the next play, and by a stop; a late line of it would load nothing
+            fs.writeFileSync(ctl + '.capjob', 'hold');
+            await play(id2, true);
+            await waitUntil(() => capLog() && d.captioning);
+            assert.deepStrictEqual(capLog().argv.slice(-2), [id2, dir2]);
+            await play(id, undefined);
+            assert.ok(!d.captioning, 'the new play dropped it');
+            await waitUntil(() => logs.indexOf('captions job: ' + id2 + ' exit SIGKILL') >= 0);
+            fs.unlinkSync(ctl + '.capjob.log');
+            await play(id2, true);
+            await waitUntil(() => capLog() && d.captioning);
+            const pid = capLog().pid;
+            c.send({ cmd: 'stop' });
+            await c.waitFor((x) => x.ev === 'state' && x.state === 'idle');
+            await waitUntil(() => logs.filter((l) => l === 'captions job: ' + id2 + ' exit SIGKILL').length === 2);
+            assert.throws(() => process.kill(pid, 0), 'gone after the stop');
+            assert.ok(!fs.existsSync(path.join(dir2, 'captions.json')));
+            // every job logs its exit: exactly these three ran
+            assert.deepStrictEqual(logs.slice(n).filter((l) => /^captions job/.test(l)), ['captions job: ' + id + ' exit 0', 'captions job: ' + id2 + ' exit SIGKILL', 'captions job: ' + id2 + ' exit SIGKILL']);
+        } finally {
+            clean();
+            if (d.cur) { c.send({ cmd: 'stop' }); await c.waitFor((x) => x.ev === 'state' && x.state === 'idle').catch(() => undefined); }
+            d.hl = null;
+            [dir, dir2].forEach(rmrf);
+        }
+    });
+
     await t('auth_status with no account: signed out', async () => {
         c.clear();
         c.send({ cmd: 'auth_status' });

@@ -16,6 +16,8 @@
 // {ev:trim, ms:30000, bytes:1048576}. A done ends the process even with stdin open. <ctl>.slow: SIGTERM exits only after that many ms.
 // --subs <hl>: after meta, captions.json in <dir> (CAPTIONS: text ZZSENTINEL, two good cues among bad ones) and {ev:captions, n, lang, kind}
 // (never the text); <ctl>.captions "link": captions.json is a symlink to such a file instead.
+// captions (--subs <hl> -- <id> <dir>): logs {argv, served, pid} to <ctl>.capjob.log, then writes captions.json (CAPTIONS) in <dir>,
+// says {ev:captions, n, lang, kind}, a ZZSENTINEL line on stderr (the daemon must not log it) and exits 0; <ctl>.capjob "hold": runs until killed.
 const fs = require('fs');
 const CAPTIONS = { lang: 'en', kind: 'manual', cues: [[0, 1000, 'ZZSENTINEL one'], ['x', 2000, 'bad'], [1500, 2500, 'ZZSENTINEL two\nline'], [3000, 4000], [5000, 6000, 7]] };
 const path = require('path');
@@ -35,6 +37,17 @@ function run(args, served) {
 if (args[0] === 'update') return update(args);
 const id = args[args.length - 2];
 let dir = args[args.length - 1];
+if (args[0] === 'captions') {
+    fs.writeFileSync(ctl + '.capjob.log', JSON.stringify({ argv: args, served: served, pid: process.pid }));
+    let how = '';
+    try { how = fs.readFileSync(ctl + '.capjob', 'utf8').trim(); } catch (e) { /* plain */ }
+    if (how === 'hold') return setInterval(() => undefined, 1000);
+    return setTimeout(() => {
+        fs.writeFileSync(path.join(dir, 'captions.json'), JSON.stringify(CAPTIONS));
+        process.stderr.write('ZZSENTINEL on stderr\n');
+        process.stdout.write(JSON.stringify({ ev: 'captions', n: 2, lang: 'en', kind: 'manual' }) + '\n', () => process.exit(0));
+    }, 150);
+}
 if (args[0] === 'extract') {
     fs.writeFileSync(ctl + '.extract', JSON.stringify({ argv: args, served: served }));
     setTimeout(() => { fs.mkdirSync(path.dirname(dir), { recursive: true }); fs.writeFileSync(dir, JSON.stringify({ id: id })); say({ ev: 'info', id: id }); }, 150);

@@ -1610,6 +1610,30 @@ Daemon.prototype.loadCaptions = function (id) {
     this.log('captions: ' + cues.length + ' cues ' + (c.captions.kind || '-') + ' ' + (c.captions.lang || '-'));
     this.sendCaptions();
 };
+// a cached or downloaded play with subs and no captions.json (made before subtitles, with them off, an auto-download):
+// ytfetch.py captions extracts it again (caption URLs expire) and writes only that file. One at a time, killed by stop
+// (so by every play); its line loads them only for that play. Logged: the exit code, never its output
+Daemon.prototype.fetchCaptions = function (id) {
+    const c = this.cur;
+    if (!c || c.id !== id || !c.subs || fs.existsSync(path.join(c.dir, 'captions.json'))) return;
+    this.killCaptions();
+    let child;
+    try { child = this.spawnJob(['captions', '--cache-dir', this.ytc(), '--subs', c.subs].concat(this.pyzArgs(), ['--', id, c.dir])); } catch (e) { this.log('captions job: ' + id + ' ' + e.message); return; }
+    this.keepWarm();   // it took the spare
+    const j = this.captioning = { id: id, child: child };
+    readline.createInterface({ input: child.stdout }).on('line', (l) => {
+        if (this.captioning === j && this.cur === c && /"ev": ?"captions"/.test(l)) this.loadCaptions(id);
+    });
+    child.stderr.resume();
+    child.on('error', (e) => this.log('captions job: ' + id + ' ' + e.message));
+    child.on('close', (code, sig) => {
+        if (this.captioning === j) this.captioning = null;
+        this.log('captions job: ' + id + ' exit ' + (sig || code));
+    });
+};
+Daemon.prototype.killCaptions = function () {
+    if (this.captioning) { try { this.captioning.child.kill('SIGKILL'); } catch (e) { /* gone */ } this.captioning = null; }
+};
 Daemon.prototype.sendCaptions = function () {
     const c = this.cur;
     if (c && c.captions) this.emit({ ev: 'captions', id: c.id, lang: c.captions.lang, kind: c.captions.kind, cues: c.captions.cues });
@@ -3123,7 +3147,7 @@ Daemon.prototype.play = async function (id, rect, fill, at, quality, skip, resto
             }
         }
         if (gen !== this.gen) return undefined;
-    } else this.loadCaptions(id);   // cached or downloaded: its captions.json, if any (an unplayable folder's is wiped with it)
+    } else { this.loadCaptions(id); this.fetchCaptions(id); }   // cached or downloaded: its captions.json, if any (an unplayable folder's is wiped with it), else fetched
     try { const now = new Date(); fs.utimesSync(dir, now, now); } catch (e) { /* LRU recency only */ }
     this.sendExtras();
     this.loadSegments(this.cur).catch((e) => this.log('sponsorblock: ' + e));
@@ -3506,6 +3530,7 @@ Daemon.prototype.stop = async function (reason) {
     if (this.tickWaiter) { const w = this.tickWaiter; this.tickWaiter = null; w(); }
     this.ticking = false;
     this.killYtdec();
+    this.killCaptions();
     await Promise.all([this.audio.release(), this.stopFetch()]);
     if (g !== this.gen) return;   // another stop or a play came in while this one waited: the late tail would wipe it
     if (reason) {
@@ -4044,8 +4069,8 @@ Daemon.prototype.close = async function () {
     this.closed = true;   // no download starts from here (a stop, a late client-gone)
     if (this.micHeld) { clearTimeout(this.micHeld.timer); this.micHeld = null; }
     this.timers.forEach(clearInterval);
-    [this.spare, this.extracting, this.ytdlpRun].forEach((x) => { if (x) { try { x.child.kill('SIGKILL'); } catch (e) { /* gone */ } } });
-    this.spare = this.extracting = this.ytdlpRun = null;
+    [this.spare, this.extracting, this.ytdlpRun, this.captioning].forEach((x) => { if (x) { try { x.child.kill('SIGKILL'); } catch (e) { /* gone */ } } });
+    this.spare = this.extracting = this.ytdlpRun = this.captioning = null;
     this.account.close();
     const rc = this.rc.close();   // the phone remote off and its rule removed, alongside the audio release (4 s exit)
     await Promise.all([this.stop(null), this.stopDownload()]);   // (a cut download starts again from scratch at the next start)

@@ -834,6 +834,60 @@ class Captions(unittest.TestCase):
             for word in ('never', 'gonna', 'Line', '♪', 'xxxx', '127.0.0.1'):
                 self.assertNotIn(word, o, 'caption text or the URL in events/stderr')
 
+    CMD = ('import sys, json, types; sys.path.insert(0, %r); import ytfetch\n'
+           'TRACKS = json.loads(sys.argv.pop(1))\n'
+           'class Y:\n'
+           '    def __init__(self, p): pass\n'
+           '    def extract_info(self, url, download, process):\n'
+           '        if download or TRACKS == "raise": raise RuntimeError("an extraction or a download")\n'
+           '        vid = url.rsplit("=", 1)[1]\n'
+           '        ytfetch._caption_tracks[vid] = TRACKS   # as no_captions stashes them\n'
+           '        return {"id": vid, "formats": [{"vcodec": "avc1.4d401f", "protocol": "https"}, {"ext": "m4a", "vcodec": "none"}]}\n'
+           'ytfetch.load_ytdlp = lambda *a: types.SimpleNamespace(YoutubeDL=Y)\n'
+           'ytfetch.install_dns = lambda *a: None\n'
+           'sys.exit(ytfetch.main(sys.argv[1:]))' % ROOT)
+
+    def run_cmd(self, tracks, serve=False):
+        """ytfetch.py captions (or that job through serve) with a fake yt-dlp whose extraction stashes tracks:
+        (exit code, events, stdout + stderr, the cache dir)"""
+        cache = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, cache, True)
+        job = ['captions', '--cache-dir', cache, '--subs', 'en', '--', 'VIDEOID0001', self.dir]
+        r = subprocess.run([sys.executable, '-I', '-c', self.CMD, json.dumps(tracks)] +
+                           (['serve', '--cache-dir', cache] if serve else job),
+                           input=json.dumps(job) + '\n' if serve else None, capture_output=True, text=True, timeout=30)
+        return r.returncode, [json.loads(x) for x in r.stdout.splitlines() if x.startswith('{')], r.stdout + r.stderr, cache
+
+    def test_captions_command_extracts_and_writes_only_captions(self):
+        self.routes[('/m', False)] = (200, json.dumps(MANUAL_JSON3).encode())
+        for serve in (False, True):   # (serve: the spare the daemon hands the job to)
+            rc, evs, out, cache = self.run_cmd([track(self.base + '/m?lang=en', 'en')], serve)
+            self.assertEqual(rc, 0, out)
+            self.assertEqual([e for e in evs if e['ev'] != 'warm'], [{'ev': 'captions', 'n': 3, 'lang': 'en', 'kind': 'manual'}], out)
+            with open(os.path.join(self.dir, 'captions.json'), 'rb') as f:
+                self.assertEqual(json.loads(f.read().decode('utf-8')), {'lang': 'en', 'kind': 'manual', 'cues': MANUAL_CUES})
+            self.assertEqual(os.listdir(self.dir), ['captions.json'], 'no media, no tmp file')
+            self.assertEqual(os.listdir(cache), [])
+            self.assertEqual([p for p, _ in self.seen], ['/m'], 'only the caption track asked')
+            self.assertNoText(out)
+            os.unlink(os.path.join(self.dir, 'captions.json'))
+            del self.seen[:]
+
+    def test_captions_command_does_nothing_when_they_are_there(self):
+        with open(os.path.join(self.dir, 'captions.json'), 'w') as f:
+            f.write('{}')
+        rc, evs, out, _ = self.run_cmd('raise')   # (an extraction would fail: exit 1 with an error event)
+        self.assertEqual((rc, evs), (0, []), out)
+        self.assertEqual(self.seen, [])
+
+    def test_captions_command_no_usable_track_no_file(self):
+        self.routes[('/m', False)] = (200, b'')
+        for tracks in ([], [track(self.base + '/m', 'en')]):
+            rc, evs, out, _ = self.run_cmd(tracks)
+            self.assertEqual((rc, evs, os.listdir(self.dir)), (0, [], []), out)
+        rc, evs, out, _ = self.run_cmd('raise')   # (the control: an extraction that fails says so)
+        self.assertEqual((rc, [e['ev'] for e in evs]), (1, ['error']), out)
+
     def test_parse_rolling_asr_and_manual_lines(self):
         self.assertEqual(ytfetch.parse_json3(json.dumps(ASR_JSON3).encode()),
                          [[100, 2100, 'never gonna'], [2100, 5100, 'give you up']], 'aAppend dropped, end clipped')

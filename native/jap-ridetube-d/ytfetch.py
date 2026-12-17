@@ -3,6 +3,7 @@
 
   ytfetch.py fetch <id> <dir> --cache-dir <d> [--height 720] [--avc1] [--node P] [--lease P] [--pyz P]
   ytfetch.py extract <id> <info.json> --cache-dir <d> [...]
+  ytfetch.py captions <id> <dir> --cache-dir <d> --subs <hl|-> [...]
   ytfetch.py serve --cache-dir <d> [...]
   ytfetch.py check [<id>] --cache-dir <d> [--avc1] [--uid N] [--node P] [--lease P] [--pyz P] [--json]
   ytfetch.py request --cache-dir <d> [--lease P]      (one request as JSON on stdin, see request_cmd)
@@ -17,6 +18,7 @@ holds raw VP9 frames and index.bin says so (codec "VP9 " at offset 20; zero = H.
 error "vp9: ..." (the daemon fetches again with --avc1).
 fetch --subs <hl|->: also <dir>/captions.json {lang, kind, cues: [[start_ms, end_ms, text]]} and the event captions
 {n, lang, kind} (never the text), in the background: playback never waits for it, no captions is no error.
+captions: only that, for a video already in <dir> without captions.json: a fresh extraction, no media, waited for.
 fetch --info <f>: the extraction extract wrote there (if fresh), not a new one: ~2.5 s less on the car.
 serve: loads yt-dlp (~1.2 s on the car), prints {"ev":"warm"}, then runs the one argv list read from stdin.
 check is the owner's self-test, run as root over ssh (it drops to the fetch uid itself). check --json: only its
@@ -1890,6 +1892,28 @@ def extract_cmd(a):
     return 0
 
 
+def captions_cmd(a):
+    """captions <id> <dir> --subs HL|-: a cached or downloaded video with no captions.json (made before subtitles,
+    with them off, or an auto-download) gets them: a fresh extraction (caption URLs expire, an old info file's are
+    dead), then start_captions, waited for. Never any media. No usable track: no file, no event, still 0."""
+    if not ID_RE.match(a.id):
+        fail('bad id')
+    if not a.subs:
+        fail('captions needs --subs')
+    if os.path.exists(os.path.join(a.dir, 'captions.json')):
+        return 0   # (before any request)
+    install_dns(a.lease)
+    yt_dlp = load_ytdlp(a.pyz, a.cache_dir)
+    try:
+        info = extract(yt_dlp, a, 'https://www.youtube.com/watch?v=' + a.id)
+    except Exception as e:  # noqa: BLE001
+        fail(clock_wrong(e) or bot_check(e) or f'extract: {e}')
+    t = start_captions(a, info)
+    if t:
+        t.join()
+    return 0
+
+
 def audio_ranged(a, ya, info, meta, udta=lambda: b''):
     """The audio format yt-dlp picks, fetched with ranged_get; audio.head.m4a + audio_head once the prefix
     covers max(HEAD_MIN_MS, 1.5x the rest's estimated time). None when the format is not plain https with a size.
@@ -2648,7 +2672,7 @@ def validate(index_path, h264_path):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('cmd', choices=('fetch', 'extract', 'serve', 'check', 'request', 'update'))
+    ap.add_argument('cmd', choices=('fetch', 'extract', 'captions', 'serve', 'check', 'request', 'update'))
     ap.add_argument('id', nargs='?')
     ap.add_argument('dir', nargs='?')
     ap.add_argument('--cache-dir', required=True)
@@ -2668,7 +2692,7 @@ def main(argv=None):
     ap.add_argument('--budget', type=int, default=0, help='bytes of RAM the stream may plan for (0: the tmpfs free)')
     ap.add_argument('--start-ms', type=int, default=0, help='--stream: from the fragment holding this point')
     ap.add_argument('--video-only', action='store_true', help='--stream: the audio is there already (a restart)')
-    ap.add_argument('--subs', metavar='HL|-', help="fetch: the captions in the app's language HL (-: none) into captions.json")
+    ap.add_argument('--subs', metavar='HL|-', help="fetch, captions: the captions in the app's language HL (-: none) into captions.json")
     a = ap.parse_args(argv)
     if (a.start_ms or a.video_only or a.video_dir) and not a.stream:
         fail('--start-ms, --video-only and --video-dir go with --stream')
@@ -2680,7 +2704,7 @@ def main(argv=None):
         install_proxy(proxy_env())
         os.environ.pop('RT_PROXY', None)  # yt-dlp starts node with this env: the password stays here
         os.environ.pop('RT_PROXY_ERROR', None)
-    if PROXY and 'error' in PROXY and a.cmd in ('fetch', 'extract', 'serve', 'update'):
+    if PROXY and 'error' in PROXY and a.cmd in ('fetch', 'extract', 'captions', 'serve', 'update'):
         fail(PROXY['error'])  # yt-dlp gets no proxy then, and an IP-literal URL would pass the name guard
     if a.cmd == 'request':
         install_dns(a.lease)
@@ -2697,11 +2721,13 @@ def main(argv=None):
             job = json.loads(sys.stdin.readline())
         except ValueError:
             return 0  # the daemon closed us unused
-        if not isinstance(job, list) or not job or job[0] not in ('fetch', 'extract'):
+        if not isinstance(job, list) or not job or job[0] not in ('fetch', 'extract', 'captions'):
             fail('bad job')
         return main([str(x) for x in job])
     if not a.id or not a.dir:
-        fail('usage: fetch|extract <id> <dir|info.json> --cache-dir <d>')
+        fail('usage: fetch|extract|captions <id> <dir|info.json> --cache-dir <d>')
+    if a.cmd == 'captions':
+        return captions_cmd(a)
     return extract_cmd(a) if a.cmd == 'extract' else fetch(a)
 
 
