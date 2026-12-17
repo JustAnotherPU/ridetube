@@ -1435,6 +1435,7 @@ async function appFrames() {
     if (own) await wp10Frames({ hu, d, disp, drawn, texts, wp5, speed: (v) => speedH({ speedVehicleCentreOfGravity: v }) });
     if (own) await wp12Frames({ hu, d, disp, car, speed: (v) => speedH({ speedVehicleCentreOfGravity: v }) });
     if (own) await offlineFrames({ hu, d, disp, drawn, texts });
+    if (own) await subsFrames({ hu, d, disp, drawn, texts, file, speed: (v) => speedH({ speedVehicleCentreOfGravity: v }) });
     Recorder.prototype.text = ot; Recorder.prototype.fillRect = of;
     d.server.close();
 }
@@ -2023,7 +2024,7 @@ function zhGlyphs() {
     assert.deepStrictEqual(gaps, [], 'Chinese characters missing from ridetube-zh-CN.json');
     console.log('ok   every Chinese character of the catalog is in the atlas');
 }
-Promise.resolve().then(zhGlyphs).then(clientAndModel).then(helloCaps).then(wp5Model).then(wp10Unit).then(appFrames).then(logsModel).then(channelSearch).then(extrasModel).then(() => process.exit(0), (e) => { console.error('FAIL', e); process.exit(1); });
+Promise.resolve().then(zhGlyphs).then(clientAndModel).then(helloCaps).then(wp5Model).then(wp10Unit).then(appFrames).then(logsModel).then(channelSearch).then(extrasModel).then(subsModel).then(() => process.exit(0), (e) => { console.error('FAIL', e); process.exit(1); });
 
 // ======== WP10 Search page (apps/jap_ridetube/search.js): the rail's Search, Type a search (parked only), the
 // recent searches (10, newest first, in the settings), Clear, Menu, then the results
@@ -2271,6 +2272,145 @@ async function offlineFrames(x) {
     });
     hu.ui.visible = v;
     console.log('ok   downloads: Library and On this car, Download / Downloaded in the player, the tiles\' states, signed out, the offline hint, auto-download');
+}
+
+// Subtitles (cap subs): the request field, the captions kept for the video playing, the cue at a position
+function subsModel() {
+    const sent = [], m = new Model((o) => { sent.push(o); return true; });
+    m.caps = ['download', 'subs'];
+    m.play('SUBVIDEO001', '1920x720', true, null, { subs: true });
+    m.play('SUBVIDEO002', '1920x720', true, null, {});
+    m.download('SUBVIDEO001', 'auto', true); m.download('SUBVIDEO002', 'auto', false);
+    assert.deepStrictEqual(sent.map((o) => o.cmd + ':' + o.subs), ['play:true', 'play:undefined', 'download:true', 'download:undefined'], 'subs: true only when asked');
+    assert.ok(!('subs' in sent[1]) && !('subs' in sent[3]), 'off: no subs field at all');
+    m.onMsg({ ev: 'captions', id: 'SUBVIDEO002', lang: 'en', kind: 'asr', cues: [[5000, 6000, 'second'], [1000, 3000, 'first'], [4000, 3500, 'bad'], ['x', 1, 'bad'], [7000, 8000, 9]] });
+    assert.deepStrictEqual(m.captions.cues, [[1000, 3000, 'first'], [5000, 6000, 'second']], 'bad cues dropped, sorted');
+    assert.deepStrictEqual([999, 1000, 2999, 3000, 4500, 5500, 6000].map((t) => m.cueAt('SUBVIDEO002', t)), [null, 'first', 'first', null, null, 'second', null], 'the cue at a position');
+    assert.strictEqual(m.cueAt('SUBVIDEO001', 1500), null, 'another video: none');
+    m.onMsg({ ev: 'captions', id: 'SUBVIDEO001', lang: 'en', kind: 'asr', cues: [[0, 9000, 'late']] });
+    assert.strictEqual(m.captions.cues[0][2], 'first', 'a late one of another video: dropped');
+    m.onMsg({ ev: 'state', state: 'playing', id: 'SUBVIDEO002' });
+    assert.ok(m.captions, 'the same video: kept');
+    m.onMsg({ ev: 'state', state: 'playing', id: 'SUBVIDEO003' });
+    assert.strictEqual(m.captions, null, 'another video playing: cleared');
+    m.onMsg({ ev: 'captions', id: 'SUBVIDEO003', cues: [[0, 1000, 'x']] });
+    m.play('SUBVIDEO004', '1920x720', true, null, {});
+    assert.strictEqual(m.captions, null, 'a play: cleared');
+    console.log('ok   subtitles model: subs asked only when on, captions kept for the video playing, the cue at a position');
+}
+
+// Subtitles drawn over the picture: the cue at the position, never outside it, after a seek away, in podcast mode,
+// with the setting off, another video's or a service without them; two lines at most; no empty box for a script
+// without glyphs; above the controls when they show. The setting shows with the cap; play asks subs only when on
+async function subsFrames(x) {
+    const { hu, d, disp, drawn, texts, file, speed } = x;
+    const { Recorder } = require(path.join(hu.kitDir, 'record'));
+    const { listSheet } = require(path.join(hu.kitDir, 'sheet'));
+    const set = hu.ctx.settings, tgt = (k) => disp.pageTargets.find((t) => (k instanceof RegExp ? k.test(t.key) : t.key === k));
+    const boxes = [], orr = Recorder.prototype.roundRect;
+    Recorder.prototype.roundRect = function (bx, by, w, h, r, c) { if (c === '#000000b0' && r < 20) boxes.push({ y: by, h }); return orr.apply(this, arguments); };
+    // a frame was presented since the last draw (a check of what is absent proves nothing without one)
+    let presented = 0, seen = 0; const pres = disp.present; disp.present = function () { presented++; return pres.apply(this, arguments); };
+    const drew = () => { const r = presented > seen; seen = presented; return r; };
+    const draw = async () => { boxes.length = 0; speed(0); seen = presented; await drawn(); };
+    const rows = () => listSheet(set, null, {}).rows().map((r) => r.label);
+    const CAPS = ['health', 'related', 'hist', 'remote'];
+    let n = 0;
+    const playIt = async () => {   // a Home tile pressed: the play request
+        const id = ('SUBSVID' + (++n) + 'xxxx').slice(0, 11);
+        d.send({ ev: 'state', state: 'idle' });
+        d.send({ ev: 'feed', which: 'home', items: [{ id, title: 'Subbed ' + n, channel: 'C', duration_s: 60 }] });
+        hu.handlers.BTN_HOME(); await sleep(100); await draw();
+        tgt(new RegExp('^h:\\d+:' + id + '$')).run();
+        await until(() => (d.cmds('play').slice(-1)[0] || {}).id === id, 2000, 'play ' + id);
+        return d.cmds('play').slice(-1)[0];
+    };
+    d.send({ ev: 'auth', state: 'signed_in' });
+    d.send({ ev: 'hello', service: '0.7.0', caps: CAPS });
+    await sleep(100); await draw();
+    assert.ok(rows().indexOf('Subtitles') < 0, 'no cap: no Subtitles setting: ' + rows());
+    set.set('subtitles', true);
+    assert.ok(!('subs' in await playIt()), 'no cap: no subs asked, the setting on');
+    d.send({ ev: 'hello', service: '0.7.0', caps: CAPS.concat('subs') });
+    await sleep(100); await draw();
+    assert.ok(rows().indexOf('Subtitles') >= 0, 'cap subs: the Subtitles setting');
+    set.set('subtitles', false);
+    assert.ok(!('subs' in await playIt()), 'setting off: no subs asked');
+    set.set('subtitles', true);
+    const req = await playIt();
+    assert.strictEqual(req.subs, true, 'setting on: subs asked');
+    // playing, parked, the picture shown
+    const id = req.id, CUE = 'Never gonna give you up';
+    d.send({ ev: 'state', state: 'playing', id, title: 'Subbed' });
+    d.send({ ev: 'time', elapsed: 3000, total: 60000 });
+    d.send({ ev: 'captions', id, lang: 'en', kind: 'manual', cues: [[1000, 5000, CUE], [20000, 30000, 'Line one\nLine two'],
+        [31000, 35000, 'a few words that make this subtitle far too wide for one line across the picture, so it goes on to a second line below'],
+        [36000, 40000, '\u5b57\u5e55'.repeat(60)], [41000, 45000, '\u0e2a\u0e27\u0e31\u0e2a\u0e14\u0e35 \u0e04\u0e23\u0e31\u0e1a \u0e1c\u0e21']] });
+    for (let k = 0; k < 10 && !scan(fs.readFileSync(file)).vrect; k++) { await sleep(300); await draw(); }
+    assert.ok(scan(fs.readFileSync(file)).vrect, 'the picture drawn');
+    const at = async (ms) => { d.send({ ev: 'time', elapsed: ms, total: 60000 }); await sleep(60); await draw(); };
+    const hide = async () => { for (let k = 0; k < 10 && !disp.pageTargets.every((t) => t.w > 1000); k++) { speed(0); disp.onTap(800, 300); await sleep(100); await draw(); } };
+    await at(3000);
+    await hide();
+    assert.ok(disp.pageTargets.every((t) => t.w > 1000), 'controls hidden');
+    assert.ok(texts.indexOf(CUE) >= 0 && boxes.length === 1, 'controls hidden: the cue drawn on its box: ' + texts.join('|'));
+    const lowY = boxes[0].y;
+    await at(6000);
+    assert.ok(drew() && texts.indexOf(CUE) < 0 && !boxes.length, 'past its end: no cue');
+    await at(500);
+    assert.ok(drew() && texts.indexOf(CUE) < 0 && !boxes.length, 'before its start: no cue');
+    // the controls shown: above them; a seek away (+10 s): gone
+    await at(3000);
+    tgt('ov:bar').run(); await sleep(50); await draw();
+    if (!tgt('ov:ff')) { d.send({ ev: 'state', state: 'playing', id }); await sleep(50); await draw(); }
+    assert.ok(tgt('ov:ff') && texts.indexOf(CUE) >= 0, 'controls shown: the cue still drawn: ' + texts.join('|'));
+    const pl = disp.place, SH = pl.h / pl.scale;
+    assert.ok(boxes[0].y + boxes[0].h <= SH - 106 + 0.5 && boxes[0].y < lowY, 'controls shown: above the bar (' + boxes[0].y + ' < ' + lowY + ')');
+    tgt('ov:ff').run(); await sleep(50); await draw();
+    assert.ok(d.cmds('seek').slice(-1)[0].ms === 13000 && drew() && texts.indexOf(CUE) < 0 && !boxes.length, 'after a seek away: no cue');
+    // two lines at most: a line break, then words, then characters (CJK)
+    await hide();
+    await at(25000);
+    assert.ok(texts.indexOf('Line one') >= 0 && texts.indexOf('Line two') >= 0 && boxes.length === 2, 'a line break: two lines: ' + texts.join('|'));
+    tgt('ov:bar').run(); await sleep(50); await at(25000);
+    assert.ok(tgt('ov:ff') && boxes.length === 2 && boxes[1].y + boxes[1].h <= SH - 106 + 0.5, 'controls shown: both lines above the bar');
+    await hide();
+    await at(33000);
+    const long = 'a few words that make this subtitle far too wide for one line across the picture, so it goes on to a second line below';
+    const two = texts.filter((t) => long.indexOf(t) === 0 || long.slice(-t.length) === t);
+    assert.ok(two.length === 2 && boxes.length === 2 && two[0] + ' ' + two[1] === long, 'words: two lines: ' + texts.join('|'));
+    await at(38000);
+    const cjk = texts.filter((t) => /^(\u5b57\u5e55|\u5e55\u5b57)/.test(t));
+    assert.ok(cjk.length === 2 && boxes.length === 2 && cjk[0].length > 10, 'CJK: cut by character into two lines: ' + cjk.join('|'));
+    await at(43000);
+    assert.ok(drew() && !boxes.length, 'Thai (no glyphs in the fonts): no empty box');
+    // never in podcast mode, never with the setting off, another video's or without the cap
+    await at(3000);
+    assert.ok(texts.indexOf(CUE) >= 0, 'drawn again at 3 s');
+    speed(50 * 64); await sleep(300); speed(50 * 64); boxes.length = 0; seen = presented; await drawn();
+    assert.ok(drew() && texts.indexOf(CUE) < 0 && !boxes.length, 'driving (podcast mode): no cue');
+    await draw(); for (let k = 0; k < 10 && !scan(fs.readFileSync(file)).vrect; k++) { await sleep(300); await draw(); }
+    await hide(); await at(3000);
+    assert.ok(texts.indexOf(CUE) >= 0, 'parked again: the cue');
+    set.set('subtitles', false); await at(3000);
+    assert.ok(drew() && texts.indexOf(CUE) < 0 && !boxes.length, 'setting off: no cue');
+    set.set('subtitles', true); await at(3000);
+    assert.ok(texts.indexOf(CUE) >= 0, 'setting on again: the cue');
+    d.send({ ev: 'hello', service: '0.7.0', caps: CAPS }); await sleep(100); await draw();
+    assert.ok(drew() && texts.indexOf(CUE) < 0 && !boxes.length, 'a service without subs: no cue');
+    d.send({ ev: 'hello', service: '0.7.0', caps: CAPS.concat('subs') }); await sleep(100); await draw();
+    assert.ok(texts.indexOf(CUE) >= 0, 'with the cap again: the cue');
+    // the standard layout (the player box, its progress bar always shown): above the bar's scrim
+    set.set('layout', 'standard'); disp._place(); await sleep(300); await at(3000);
+    assert.ok(disp.place.full === false && texts.indexOf(CUE) >= 0 && boxes.length === 1 && boxes[0].y + boxes[0].h <= 38 + 432 - 120 + 0.5, 'player box: the cue above its bar: ' + JSON.stringify(boxes));
+    set.set('layout', 'full'); disp._place(); await at(3000);
+    d.send({ ev: 'captions', id: 'OTHERVID001', lang: 'en', kind: 'manual', cues: [[0, 9000, 'Not this one']] });
+    d.send({ ev: 'state', state: 'playing', id: 'OTHERVID002', title: 'Other' }); await sleep(100); await at(3000);
+    assert.ok(drew() && texts.indexOf(CUE) < 0 && texts.indexOf('Not this one') < 0 && !boxes.length, 'another video playing: neither its old cue nor a stale one');
+    d.send({ ev: 'state', state: 'idle' });
+    set.set('subtitles', false);
+    Recorder.prototype.roundRect = orr; disp.present = pres;
+    console.log('ok   subtitles drawn: the cue at its time only, above the controls when shown, two lines (break, words, CJK), no box without glyphs, never driving / off / no cap / another video; setting with the cap; subs asked only when on');
 }
 
 async function wp12Frames(x) {

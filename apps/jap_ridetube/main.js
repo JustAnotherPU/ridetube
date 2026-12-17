@@ -336,7 +336,7 @@ mgu.run({
             nextAt = 0;
             if (model.id === id && model.active()) return;
             playRect = rect();
-            model.play(id, playRect, settings.get('fill') !== false, it, { quality: settings.get('quality'), skip: sbSkip(), noUpscale: true, next: upcoming() });
+            model.play(id, playRect, settings.get('fill') !== false, it, Object.assign({ quality: settings.get('quality'), skip: sbSkip(), noUpscale: true, next: upcoming() }, subsOn() ? { subs: true } : {}));
         }
         // what plays next, for the cluster's and head-up display's list (the service lists them after the one playing)
         function upcoming() {
@@ -402,6 +402,11 @@ mgu.run({
         // fetch, only a stream's video window from 0 (service 0.5.8, cap loop; an older one: no Repeat shown)
         const repeatOn = () => settings.get('repeat') === true;
         const canRepeat = () => model.can('loop');
+        // Subtitles (service cap subs): asked with each play and download while on, drawn under the picture; the setting
+        // shows only where the service has them (sheet.js leaves out a hidden one)
+        const subsOn = () => settings.get('subtitles') === true && model.can('subs');
+        const subsSetting = settings.schema.find((x) => x.key === 'subtitles') || {};
+        subsSetting.hidden = true;
         function toggleRepeat() { settings.set('repeat', !repeatOn()); model.loop(repeatOn()); dirty = true; labels(); }
         // two arrows chasing round: the Repeat control's glyph (k: its size)
         const repeatGlyph = (cv, x, y, c, k) => {
@@ -424,8 +429,9 @@ mgu.run({
         }
         let lastPlay = null, lastList = null, lastAcct = null, lastCaps = null, lastRepeat = null;
         function labels() {
-            const caps = [model.can('hist'), model.can('health'), model.can('remote'), model.can('download'), canRepeat()];
-            if (String(caps) !== lastCaps && ui.visible) { lastCaps = String(caps); ui.visible('BTN_HIST', caps[0]); ui.visible('BTN_HEALTH', caps[1]); ui.visible('BTN_REMOTE', caps[2]); ui.visible('BTN_LIB', caps[3]); ui.visible('BTN_REPEAT', caps[4]); }
+            const caps = [model.can('hist'), model.can('health'), model.can('remote'), model.can('download'), canRepeat(), model.can('subs')];
+            subsSetting.hidden = !caps[5];
+            if (String(caps) !== lastCaps && ui.visible) { lastCaps = String(caps); ui.visible('BTN_HIST', caps[0]); ui.visible('BTN_HEALTH', caps[1]); ui.visible('BTN_REMOTE', caps[2]); ui.visible('BTN_LIB', caps[3]); ui.visible('BTN_REPEAT', caps[4]); ui.visible('SET_SUBTITLES', caps[5]); }
             const p = model.state === 'playing' ? 'Pause' : 'Play';
             if (p !== lastPlay) { lastPlay = p; ui.text('BTN_PLAY', translate(p)); }
             const rp = repeatOn() ? 'Repeat on' : 'Repeat off';
@@ -883,25 +889,47 @@ mgu.run({
             return e.pid;
         }
 
-        // a title in at most two lines of TW px (the second one ellipsised), cached by title and width
+        // a title (a subtitle) in at most two lines of w px (TW) at size (24 bold), the second one ellipsised; a line
+        // break (\n) ends the first line; cached by text, width, size and font
         const wraps = new Map();
-        function wrap(cv, s) {
-            const wk = TW + '|' + s;
+        function wrap(cv, s, w, size, opts) {
+            w = w || TW; size = size || 24; opts = opts || LITB;
+            const wk = w + '|' + size + '|' + (opts.font || '') + '|' + s;
             let v = wraps.get(wk);
             if (v) return v;
-            const words = s.split(/\s+/).filter(Boolean);
+            const nl = s.indexOf('\n'), words = (nl >= 0 ? s.slice(0, nl) : s).split(/\s+/).filter(Boolean);
             let l1 = '', i = 0;
-            for (; i < words.length; i++) { const t = l1 ? l1 + ' ' + words[i] : words[i]; if (cv.textWidth(t, 24, LITB) > TW) break; l1 = t; }
-            let rest = words.slice(i).join(' ');
-            if (!l1 && rest) {                           // one word wider than the tile: cut it
+            for (; i < words.length; i++) { const t = l1 ? l1 + ' ' + words[i] : words[i]; if (cv.textWidth(t, size, opts) > w) break; l1 = t; }
+            let rest = words.slice(i).concat(nl >= 0 ? s.slice(nl + 1).split(/\s+/).filter(Boolean) : []).join(' ');
+            if (!l1 && rest) {                           // one word wider than the tile (CJK: a whole line): cut it
                 let n = rest.length;
-                while (n > 1 && cv.textWidth(rest.slice(0, n), 24, LITB) > TW) n--;
+                while (n > 1 && cv.textWidth(rest.slice(0, n), size, opts) > w) n--;
                 l1 = rest.slice(0, n); rest = rest.slice(n);
             }
-            v = rest ? [l1, fit(cv, rest, 24, TW, LITB)] : [l1];
+            v = rest ? [l1, fit(cv, rest, size, w, opts)] : [l1];
             if (wraps.size > 400) wraps.clear();
             wraps.set(wk, v);
             return v;
+        }
+        // the subtitle at the playing position over the picture (x, y, w, h: where op 19 drew it), centred in at most two
+        // lines of 80 % of its width; bottom: the lowest a line's box may reach (above the controls), else the picture's.
+        // Only where the picture is drawn (never in podcast mode), Subtitles on, captions of this video
+        function drawSubs(cv, x, y, w, h, bottom) {
+            if (!videoShown || noVideo() || !subsOn()) return;
+            const cue = model.cueAt(model.id, model.elapsed);
+            if (!cue) return;
+            const size = Math.max(26, Math.round(h / 18)), lh = Math.round(size * 1.4), pad = Math.round(size * 0.45);
+            const lines = wrap(cv, cue.trim(), w * 0.8 - 2 * pad, size, LIT);
+            let base = Math.min(y + h - 0.06 * h, (bottom || Infinity) - size * 0.4) - (lines.length - 1) * lh;
+            lines.forEach((l) => {
+                const tw = cv.textWidth(l, size, LIT);
+                // a script none of the fonts has (Thai, Arabic...): its glyphs are dropped, so no empty box either
+                if (cv.textWidth(l.replace(/\s+/g, ''), size, LIT) >= 1) {
+                    cv.roundRect(x + w / 2 - tw / 2 - pad, base - size * 1.0, tw + 2 * pad, lh, Math.round(size * 0.25), '#000000b0');
+                    cv.text(l, x + w / 2, base, size, '#ffffff', { literal: true, align: 'center' });
+                }
+                base += lh;
+            });
         }
         if (ctx.onLayout) ctx.onLayout(() => wraps.clear());          // (text widths follow the scale)
 
@@ -1411,8 +1439,10 @@ mgu.run({
         function drawPlayer(cv) {
             cv.fillRect(0, TOP, W, H - TOP, videoShown ? '#000000' : C.bg);
             if (videoShown) cv.fillRect(BOX.x, BOX.y, BOX.w, BOX.h, '#000000');
-            if (videoShown) cv.video(VID, ...vbox(BOX.x, BOX.y, BOX.w, BOX.h), 0);
-            const cx = BOX.x + BOX.w / 2, cy = BOX.y + BOX.h / 2 - 10, bot = BOX.y + BOX.h;
+            const bot = BOX.y + BOX.h;
+            // (the subtitle above the progress bar's scrim when it shows)
+            if (videoShown) { const vr = vbox(BOX.x, BOX.y, BOX.w, BOX.h); cv.video(VID, ...vr, 0); drawSubs(cv, ...vr, model.total > 0 && model.active() && model.state !== 'preparing' ? bot - 120 : 0); }
+            const cx = BOX.x + BOX.w / 2, cy = BOX.y + BOX.h / 2 - 10;
             // the title and channel over a scrim at the top
             if (model.title) {
                 cv.gradientRect(BOX.x, BOX.y, BOX.w, 130, [[0, '#000000d0'], [1, '#00000000']]);
@@ -1581,7 +1611,12 @@ mgu.run({
             if (pane) SW = FW - PANE_W;
             if (!pane) paneBody = null;                   // (shown: kept, pinned() reads it before drawPane places it again)
             picArea = pod ? null : { SW, s, ctls };        // double taps: the video player only (podcast mode has its big buttons)
-            if (videoShown && !pod) cv.video(VID, ...vbox(0, 0, pane ? Math.round(SW * s) : pl.w, pl.h), 0);
+            if (videoShown && !pod) {
+                const vr = vbox(0, 0, pane ? Math.round(SW * s) : pl.w, pl.h);
+                cv.video(VID, ...vr, 0);
+                // (in the overlay's px; shown, above its progress bar: the bar's touch place starts at SH - 106)
+                cv.xf(s, 0, 0); drawSubs(cv, vr[0] / s, vr[1] / s, vr[2] / s, vr[3] / s, overlay() && model.total > 0 && (model.state === 'playing' || model.state === 'paused') ? SH - 106 : 0);
+            }
             if (!overlay() && !pod) {
                 cv.xf(); ovKeys().forEach((k) => tg(0, 0, SW, SH, wake, k, 0, k === 'ov:bar' ? turnSeek : undefined));
                 picArea.ctls = [];                         // (hidden: those keys only wake it, no control under a tap)
@@ -1611,7 +1646,7 @@ mgu.run({
                 const armed = !!removeArmed && removeArmed.id === model.id && !!sv && !sv.error;
                 const label = armed ? translate('Press again to remove') : !sv ? translate('Download') : sv.ready ? translate('Downloaded') : dlText(sv);
                 ctl('ov:dl', dlx, by, 30, () => {
-                    if (!sv || sv.error) { model.download(model.id, String(settings.get('quality') || 'auto')); return; }
+                    if (!sv || sv.error) { model.download(model.id, String(settings.get('quality') || 'auto'), subsOn()); return; }
                     if (removeArmed) clearTimeout(removeArmed.t);
                     if (armed) { removeArmed = null; model.remove(model.id); return; }
                     const a = removeArmed = { id: model.id, t: setTimeout(() => { if (removeArmed === a) { removeArmed = null; dirty = true; } }, 5000) };
