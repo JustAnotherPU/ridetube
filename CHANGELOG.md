@@ -1,5 +1,14 @@
 # Changelog
 
+## App 0.7.3 and service 0.5.14
+
+Subtitles, and a fix for a head unit clock that is days behind.
+
+- New Subtitles setting, off by default. It appears only with service 0.5.14 or later. The subtitles are in the car's language and show at the bottom of the picture, two lines at most, never while driving. A reader of the blog asked for them.
+
+- Subtitles come in the car's language: the uploader's captions if there are any, else YouTube's auto-generated ones. The service also tries a translation once, but YouTube refuses translations for now, so you get the video's own captions instead. With Subtitles on, downloaded and cached videos keep their subtitles, or fetch them when they start playing.
+- A head unit clock that is days behind now gets the "Wrong head unit clock" message. Before, every request for the video failed on the certificate date, the service took that for a dropped link and retried for ever, and the car showed nothing. Seen in log report CKDJHL.
+
 ## App 0.7.2 and service 0.5.13
 
 Polish, and two service fixes found in log reports.
