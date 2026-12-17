@@ -284,7 +284,8 @@
       "key": "subtitles",
       "label": "Subtitles",
       "type": "bool",
-      "default": false
+      "default": true,
+      "reset": 1
     },
     {
       "key": "video_driving",

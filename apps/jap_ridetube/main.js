@@ -406,12 +406,18 @@ mgu.run({
         // Subtitles (service cap subs): asked with each play and download while on, drawn under the picture; the setting
         // shows only where the service has them (sheet.js leaves out a hidden one)
         const subsOn = () => settings.get('subtitles') === true && model.can('subs');
+        // fetched by default (the setting, on since 0.7.4), drawn only once the player's Subtitles button turned them on
+        // (subs_show, kept for the next videos; off by default)
+        const subsShown = () => subsOn() && settings.get('subs_show') === true;
         const subsSetting = settings.schema.find((x) => x.key === 'subtitles') || {};
         subsSetting.hidden = true;
-        // the player's Subtitles button flips the same setting; switched on (button or sheet) during a play that started
-        // without them, the service fetches this video's captions (cap subs_toggle, service 0.5.15)
+        // the player's Subtitles button shows or hides them; shown with the setting off, it turns the setting on too. The
+        // setting switched on (button or sheet) during a play that started without them: the service fetches this video's
+        // captions (cap subs_toggle, service 0.5.15)
         function toggleSubs() {
-            settings.set('subtitles', settings.get('subtitles') !== true);   // (onChange asks the service)
+            const show = !subsShown();
+            settings.set('subs_show', show);
+            if (show && settings.get('subtitles') !== true) settings.set('subtitles', true);   // (onChange asks the service)
             dirty = true;
         }
         function toggleRepeat() { settings.set('repeat', !repeatOn()); model.loop(repeatOn()); dirty = true; labels(); }
@@ -920,9 +926,9 @@ mgu.run({
         }
         // the subtitle at the playing position over the picture (x, y, w, h: where op 19 drew it), centred in at most two
         // lines of 80 % of its width; bottom: the lowest a line's box may reach (above the controls), else the picture's.
-        // Only where the picture is drawn (never in podcast mode), Subtitles on, captions of this video
+        // Only where the picture is drawn (never in podcast mode), Subtitles on and shown (the button), captions of this video
         function drawSubs(cv, x, y, w, h, bottom) {
-            if (!videoShown || noVideo() || !subsOn()) return;
+            if (!videoShown || noVideo() || !subsShown()) return;
             const cue = model.cueAt(model.id, model.elapsed);
             if (!cue) return;
             const size = Math.max(26, Math.round(h / 18)), lh = Math.round(size * 1.4), pad = Math.round(size * 0.45);
@@ -1666,7 +1672,7 @@ mgu.run({
                 cv.text(label, dlx - 42, by + 9, 24, sv && sv.error ? '#ff8a80' : '#ffffff', Object.assign({}, LIT, { align: 'right' }));
                 tright = dlx - 42 - lw - 24;
             }
-            // left of them, Subtitles (cap subs, pink while on), then Comments and Ask (the side pane's two modes), each pink
+            // left of them, Subtitles (cap subs, pink while shown), then Comments and Ask (the side pane's two modes), each pink
             // while its pane is open
             if (!model.can('download')) tright = SW - 150 - 42 - cv.textWidth(translate('On phone'), 24, LIT) - 24;
             [['subs', 'ov:subs', 'Subtitles', (k, nx) => {   // a screen with two caption lines
@@ -1677,7 +1683,7 @@ mgu.run({
                 cv.polyline([[nx - 6, by + 8], [nx - 9, by + 16], [nx + 2, by + 8]], 3, k);
             }], ['ask', 'ov:ask', 'Ask', (k, nx) => sparkle(cv, nx, by, 15, k)]].forEach(([m, key, label, glyph]) => {
                 if (!model.id || (m === 'subs' ? !model.can('subs') : !canPane(m))) return;
-                const on = m === 'subs' ? subsOn() : pane && paneMode === m, nx = tright - 30;
+                const on = m === 'subs' ? subsShown() : pane && paneMode === m, nx = tright - 30;
                 ctl(key, nx, by, 30, m === 'subs' ? toggleSubs : () => togglePane(m), (c) => glyph(on && c === '#ffffff' ? C.red : c, nx));
                 const nt = translate(label);
                 // beside the pane, or where its label would leave the title under 280 px: icons only

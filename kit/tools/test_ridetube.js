@@ -2328,6 +2328,7 @@ async function subsFrames(x) {
     d.send({ ev: 'auth', state: 'signed_in' });
     d.send({ ev: 'hello', service: '0.7.0', caps: CAPS });
     await sleep(100); await draw();
+    assert.strictEqual(set.item('subtitles').default, true, 'on by default');
     assert.ok(rows().indexOf('Subtitles') < 0, 'no cap: no Subtitles setting: ' + rows());
     set.set('subtitles', true);
     assert.ok(!('subs' in await playIt()), 'no cap: no subs asked, the setting on');
@@ -2349,6 +2350,9 @@ async function subsFrames(x) {
     for (let k = 0; k < 10 && !scan(fs.readFileSync(file)).vrect; k++) { await sleep(300); await draw(); }
     assert.ok(scan(fs.readFileSync(file)).vrect, 'the picture drawn');
     const at = async (ms) => { d.send({ ev: 'time', elapsed: ms, total: 60000 }); await sleep(60); await draw(); };
+    await at(3000);
+    assert.ok(drew() && texts.indexOf(CUE) < 0 && !boxes.length && set.get('subs_show') === undefined, 'fetched, not shown until the button');
+    set.set('subs_show', true);
     const hide = async () => { for (let k = 0; k < 10 && !disp.pageTargets.every((t) => t.w > 1000); k++) { speed(0); disp.onTap(800, 300); await sleep(100); await draw(); } };
     await at(3000);
     await hide();
@@ -2413,16 +2417,22 @@ async function subsFrames(x) {
     await showCtl();
     assert.ok(tgt('ov:subs') && tgt('ov:subs').x < tgt('ov:qr').x, 'the Subtitles button left of On phone: ' + disp.pageTargets.map((t) => t.key));
     assert.ok(texts.indexOf('Subtitles') >= 0, 'its label');
+    d.send({ ev: 'captions', id: 'OTHERVID002', lang: 'en', kind: 'manual', cues: [[1000, 5000, CUE]] }); await at(3000);
+    assert.ok(texts.indexOf(CUE) >= 0, 'shown: the cue');
     const n0 = d.cmds('subs').length;
+    tgt('ov:subs').run(); await sleep(50); await at(3000);
+    assert.ok(set.get('subs_show') === false && set.get('subtitles') === true && texts.indexOf(CUE) < 0, 'pressed: hidden, still fetched');
+    tgt('ov:subs').run(); await sleep(50); await at(3000);
+    assert.ok(set.get('subs_show') === true && texts.indexOf(CUE) >= 0 && d.cmds('subs').length === n0, 'pressed again: shown; already fetched: nothing asked');
+    // the setting off (Settings), then the button: shown and the setting on again; a service with subs_toggle is asked
+    set.set('subtitles', false); await draw();
+    assert.ok(texts.indexOf(CUE) < 0, 'setting off: hidden too');
     tgt('ov:subs').run(); await sleep(50); await draw();
-    assert.strictEqual(set.get('subtitles'), false, 'pressed: the setting off');
-    tgt('ov:subs').run(); await sleep(50); await draw();
-    assert.ok(set.get('subtitles') === true && d.cmds('subs').length === n0, 'on again; no subs_toggle cap: nothing asked');
+    assert.ok(set.get('subs_show') === true && set.get('subtitles') === true && d.cmds('subs').length === n0, 'the button turned the setting on; no subs_toggle cap: nothing asked');
     d.send({ ev: 'hello', service: '0.7.0', caps: CAPS.concat('subs', 'subs_toggle') }); await sleep(100); await draw(); await showCtl();
+    set.set('subtitles', false); await draw();
     tgt('ov:subs').run(); await sleep(50); await draw();
-    assert.ok(set.get('subtitles') === false && d.cmds('subs').length === n0, 'off: nothing asked');
-    tgt('ov:subs').run(); await sleep(50); await draw();
-    assert.deepStrictEqual(d.cmds('subs').slice(n0), [{ cmd: 'subs', on: true }], 'on with subs_toggle: this video\'s captions asked');
+    await sleep(50); assert.deepStrictEqual(d.cmds('subs').slice(n0), [{ cmd: 'subs', on: true }], 'with subs_toggle: this video\'s captions asked');
     set.set('subtitles', false); set.set('subtitles', true);
     await sleep(50); assert.strictEqual(d.cmds('subs').length, n0 + 2, 'switched on in the settings sheet: asked too');
     // the whole top bar (Download, Comments, Ask): in the knob's order, Subtitles between Comments and Download, none
@@ -2435,7 +2445,7 @@ async function subsFrames(x) {
     d.send({ ev: 'hello', service: '0.7.0', caps: CAPS }); await sleep(100); await draw(); await showCtl();
     assert.ok(tgt('ov:qr') && tgt('ov:qr').w < 1000 && !tgt('ov:subs'), 'no cap subs: no button');
     d.send({ ev: 'state', state: 'idle' });
-    set.set('subtitles', false);
+    set.set('subtitles', false); set.set('subs_show', false);
     Recorder.prototype.roundRect = orr; disp.present = pres;
     console.log('ok   subtitles drawn: the cue at its time only, above the controls when shown, two lines (break, words, CJK), no box without glyphs, never driving / off / no cap / another video; setting with the cap; subs asked only when on');
 }

@@ -4,7 +4,8 @@
 
 A Subtitles button in the player.
 
-- The player's top bar has a Subtitles button next to Comments. It turns subtitles on and off for the video you are watching, and it is pink while they are on. The Subtitles setting changes with it. Turned on during a video that started without them, from the button or from Settings, the service now fetches that video's subtitles. Older services show the button but only show subtitles from the next video.
+- The player's top bar has a Subtitles button next to Comments. Subtitles stay hidden until you press it, then show from then on, for the next videos too, until you press it again. It is pink while they show.
+- The Subtitles setting is now on by default, so the subtitles are already fetched when you press the button. Cars that had it off get it on once with this update. Turn it off in Settings to never fetch them. Pressing the button then turns the setting back on, and the service fetches the subtitles of the video you are watching. Older services show them only from the next video.
 
 ## App 0.7.3 and service 0.5.14
 
