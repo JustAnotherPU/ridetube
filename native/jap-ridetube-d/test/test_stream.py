@@ -230,6 +230,28 @@ class SourceTests(Served):
                     # healthy again: silent
                     self.assertEqual(events(lambda: src.get(0, 5)), [])
 
+    def test_wrong_clock_certificate_is_raised_at_once_not_retried(self):
+        # a head unit clock days behind (CKDJHL, 2026-12): retrying for ever only showed a spinner
+        import ssl
+        e = ssl.SSLCertVerificationError(1, '[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: '
+                                            'certificate is not yet valid (_ssl.c:1010)')
+        e.verify_message = 'certificate is not yet valid'
+        src = self.source()
+        real, tries = src._once, []
+
+        def once(s, e2):
+            tries.append(s)
+            if len(tries) == 1:
+                raise e
+            return real(s, e2)   # (without the fix: the second try works and get() returns)
+        src._once = once
+        out = io.StringIO()
+        with mock.patch.object(ytfetch, '_out', out), self.assertRaises(ssl.SSLCertVerificationError) as cm:
+            src.get(0, 10)
+        self.assertEqual(len(tries), 1)
+        self.assertEqual(out.getvalue(), '', 'no "link down" event: it is not the link')
+        self.assertTrue(ytfetch.clock_wrong(cm.exception).startswith('Wrong head unit clock (20'))
+
     def test_http_500_message_names_the_status(self):
         self.srv.script[:] = [500]
         evs = events(lambda: self.source().get(0, 10))

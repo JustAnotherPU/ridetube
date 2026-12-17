@@ -382,6 +382,8 @@ class Source:
                     except Exception as r:  # noqa: BLE001 - the lookup needs the link too: tried again below
                         why += f'; lookup again: {r}'
             except (OSError, http.client.HTTPException) as x:
+                if clock_wrong(x):   # the head unit's clock, not the link: no retry fixes it, the caller says so
+                    raise
                 why = str(x) or type(x).__name__
             if self.window.gone:
                 raise OSError('ytd.js closed the position feed')
@@ -1853,8 +1855,8 @@ def plan_stream(a, yt_dlp, url, yv, info):
         except (ValueError, struct.error, TypeError, KeyError, IndexError) as e:
             lay = None
             print(f'index: {e}', file=sys.stderr, flush=True)
-        except OSError as e:   # the link, or the URL gone for good
-            fail(f'video: {e}')
+        except OSError as e:   # the link, or the URL gone for good, or the clock
+            fail(clock_wrong(e) or f'video: {e}')
         if lay is None or lay['end'] != src.size:
             why = 'no cues to stream it from' if webm else 'no fragment index (sidx) to stream it from'
     if why:
@@ -1936,7 +1938,7 @@ def fetch_stream(a, meta, plan, audio, done_a):
         frames, nbytes, ms = demux(Prefixed(lay['init'], reader), vdir, meta['duration_s'], vprog, trim=trim,
                                    base=lay['base'])
     except Exception as e:  # noqa: BLE001 - a VP9 stream we cannot read: the daemon fetches again with --avc1
-        fail(f'vp9: {e}' if lay['webm'] and not isinstance(e, OSError) else f'video: {e}')
+        fail(clock_wrong(e) or (f'vp9: {e}' if lay['webm'] and not isinstance(e, OSError) else f'video: {e}'))
     emit(ev='video', ms=ms, frames=frames, bytes=nbytes, dl=reader.bytes, waited=round(w.waited), pct=100)
     if ta is not None:
         ta.join()
@@ -2023,7 +2025,7 @@ def fetch(a):
             done_a['ok'] = True
             emit(ev='audio_ready', bytes=n)
         except BaseException as e:  # noqa: BLE001
-            fail(f'audio: {ya.params["logger"].last or e}')
+            fail(clock_wrong(e) or f'audio: {ya.params["logger"].last or e}')
 
     if plan:
         return fetch_stream(a, meta, plan, audio, done_a)
@@ -2035,7 +2037,7 @@ def fetch(a):
         try:
             yv.process_ie_result(copy.deepcopy(info), download=True)
         except BaseException as e:  # noqa: BLE001
-            fail(f'video: {yv.params["logger"].last or e}')
+            fail(clock_wrong(e) or f'video: {yv.params["logger"].last or e}')
         sys.stdout.buffer.close()
 
     ta = threading.Thread(target=audio, daemon=True)
@@ -2060,7 +2062,7 @@ def fetch(a):
             frames, nbytes, ms = (demux_webm if webm else demux_video)(f, a.dir, meta['duration_s'], vprog)
     except Exception as e:  # noqa: BLE001
         # a VP9 stream we cannot read: the daemon fetches again with --avc1 (a network error is not that)
-        fail(f'vp9: {e}' if webm and not isinstance(e, OSError) else f'video: {yv.params["logger"].last or e}')
+        fail(clock_wrong(e) or (f'vp9: {e}' if webm and not isinstance(e, OSError) else f'video: {yv.params["logger"].last or e}'))
     emit(ev='video', ms=ms, frames=frames, bytes=nbytes, pct=100)
     tv.join()
     ta.join()
