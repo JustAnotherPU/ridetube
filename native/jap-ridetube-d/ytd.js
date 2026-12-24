@@ -117,6 +117,7 @@ function defaults() {
         streamJumpMs: 30000,
         restreamMs: 10000,   // a catch-up restart at most this often
         ramBudget: 256 << 20, // bytes of RAM a stream may plan for (the unit's tmpfs is 256 MB)
+        botHoldMs: 600000,   // YouTube refused this connection as a bot: no lookup ahead of a play for this long
         watchdogMs: 5000,
         tickMs: 5000,
         availWaitMs: 5000,
@@ -1434,6 +1435,8 @@ function Daemon(o) {
     this.replaying = null; // {gen} of the replayAt under way (onTime drops the restarting file's times)
     this.settle = null;    // {ms, until}: after the switch, ignore the player's stale times below ms
     this.lastTickAt = 0;
+    this.pictureHeld = false; // no player time for tickGapMaxMs: ytdec paused at the clock until the next one (holdPicture)
+    this.botUntil = 0;     // no prefetch before then (botHoldMs)
     this.thumbQ = [Promise.resolve(), Promise.resolve(), Promise.resolve()];
     this.thumbN = 0;
     this.timers = [];
@@ -1806,10 +1809,16 @@ Daemon.prototype.infoFile = function (id) { return path.join(this.opts.cacheDir,
 Daemon.prototype.freshInfo = function (id) {
     try { return Date.now() - fs.statSync(this.infoFile(id)).mtime.getTime() < this.opts.infoMaxMs; } catch (e) { return false; }
 };
+// YouTube refused this connection as a bot (ytfetch.py BOT_MSG): only what the user plays is asked for a while
+Daemon.prototype.botRefused = function (msg) {
+    if (!/blocking this connection/.test(msg)) return;
+    if (Date.now() >= this.botUntil) this.log('prefetch: off for ' + this.opts.botHoldMs / 60000 + ' min, YouTube refuses this connection');
+    this.botUntil = Date.now() + this.opts.botHoldMs;
+};
 Daemon.prototype.prefetch = function (id) {
     if (!ID_RE.test(String(id)) || !this.opts.spare) return undefined;
     if (this.extracting) { if (this.extracting.id !== id) this.nextPrefetch = id; return undefined; }
-    if (isPlayable(path.join(this.opts.cacheDir, id)) || this.preparing === id || this.freshInfo(id)) return undefined;
+    if (isPlayable(path.join(this.opts.cacheDir, id)) || this.preparing === id || this.freshInfo(id) || Date.now() < this.botUntil) return undefined;
     // info/ and its stale files: the fetcher makes and prunes them (extract), root never writes below ytdlp/
     const child = this.spawnJob(['extract', '--cache-dir', this.ytc()].concat(this.pyzArgs(), ['--', id, this.infoFile(id)]));
     this.keepWarm(); // the play after this lookup finds a spare, not a cold start (the 5 s poll was too late)
@@ -1821,7 +1830,13 @@ Daemon.prototype.prefetch = function (id) {
         if (n) this.prefetch(n);
     });
     child.on('error', (e) => this.log('prefetch: ' + e.message));
-    child.stdout.resume();
+    readline.createInterface({ input: child.stdout }).on('line', (l) => this.guard(() => {
+        let m;
+        try { m = JSON.parse(l); } catch (e) { return; }
+        if (!m || m.ev !== 'error') return;
+        this.log('prefetch ' + id + ': ' + m.msg);
+        this.botRefused(m.msg);
+    }));
     readline.createInterface({ input: child.stderr }).on('line', (l) => this.log('ytfetch (prefetch): ' + l));
     return undefined;
 };
@@ -1902,7 +1917,7 @@ Daemon.prototype.start = async function () {
     this.rc.cleanup();   // a phone remote rule an earlier run left (a crash): removed; nothing listens until it is turned on
     // the uplink learns our fetch uid at start (its 5 s rescan), before anyone signs in
     if (this.childFetch && this.fetchUid === null) { try { this.fetchUid = pickFetchUid(this.opts); } catch (e) { this.log('internet uid: ' + e.message); } }
-    this.timers.push(setInterval(() => this.guard(() => this.watchdog()), 1000));
+    this.timers.push(setInterval(() => this.guard(() => { this.holdPicture(); this.watchdog(); }), 1000));
     this.timers.push(setInterval(() => this.guard(() => this.keepWarm()), this.opts.tickMs));
     this.timers.push(setInterval(() => this.guard(() => this.lockSocket()), this.opts.tickMs));   // a reinstall can change the app's uid
     this.ytdlpNext = Date.now() + this.opts.ytdlpFirstMs;
@@ -2661,7 +2676,7 @@ Daemon.prototype.isBuffering = function () {
 Daemon.prototype.checkBuffering = function () {
     if (this.isBuffering() !== this.buffering) this.sendState();
     if (this.videoBehind && this.child && this.state === 'playing' && !this.paused && !this.headWait && !this.replayingNow()) { // ytdecSeek
-        const at = Math.round(this.elapsed + (Date.now() - this.lastTickAt));
+        const at = Math.round(this.clockNow());
         if (at + 1000 < this.fetchedMs) {
             this.log('video: ' + this.fetchedMs + ' fetched, past the seek: ytdec again at ' + at);
             this.killYtdec();
@@ -3142,8 +3157,10 @@ Daemon.prototype.play = async function (id, rect, fill, at, quality, skip, resto
                 if (x && x.id === id) await withTimeout(x.done, 8000, 'prefetch').catch(() => undefined);
                 if (gen !== this.gen) return undefined;
                 headMs = await this.fetchVideo(id, dir, k ? 'retry' : undefined);
+                this.botUntil = 0;
                 break;
             } catch (e) {
+                this.botRefused(e.message);
                 if (gen !== this.gen) return undefined;
                 if (/^vp9:/.test(e.message) && !vp9Again) { vp9Again = true; k--; continue; } // again at once, as H.264
                 // the video itself refused (gone, private, members, age): no retry; else the network, maybe back soon
@@ -3175,6 +3192,7 @@ Daemon.prototype.play = async function (id, rect, fill, at, quality, skip, resto
     this.headFile = false;
     this.sawPlay = false;
     this.ticking = false;
+    this.pictureHeld = false;
     this.lastTickAt = Date.now();
     try {
         // never connect before the leftover sweep; a car without the services: the line that says so
@@ -3402,7 +3420,7 @@ Daemon.prototype.fetchVideo = function (id, dir, how, at) {
                 if (ytdecAgain && this.child && this.ticking) { // the index begun again: a ytdec reading it from the start, at the clock
                     ytdecAgain = false;
                     this.killYtdec();
-                    this.spawnYtdec(this.paused || this.headWait ? this.elapsed : this.elapsed + (Date.now() - this.lastTickAt));
+                    this.spawnYtdec(this.paused || this.headWait ? this.elapsed : this.clockNow());
                 }
                 if (audio || head !== null) pct(70 + 29 * Math.min(1, this.fetchedMs / this.opts.startVideoMs));
             } else if (m.ev === 'done') done = true;
@@ -3490,7 +3508,7 @@ Daemon.prototype.restreamLater = function (why) {
     this.log('fetch ' + c.id + ': ' + why + ' - the video again in ' + wait + ' ms (' + c.restreamDied + ' of 5)');
     sleep(wait).then(() => {
         if (gen !== this.gen || this.cur !== c || this.fetcher) return;
-        this.restream(this.paused || this.headWait ? this.elapsed : this.elapsed + (Date.now() - this.lastTickAt), 'the fetch ended: ' + why);
+        this.restream(this.paused || this.headWait ? this.elapsed : this.clockNow(), 'the fetch ended: ' + why);
     }).catch((e) => this.log(e));
     return true;
 };
@@ -3562,6 +3580,7 @@ Daemon.prototype.pause = async function () {
     if (this.waiting()) return;
     if (this.state !== 'playing') return;
     this.paused = true;
+    this.pictureHeld = false;   // resume() lets ytdec go
     this.toYtdec('pause');
     this.setState('paused'); // at once: the button's reply can take seconds, and a second tap must not send it twice
     // the MediaPlayer answers OK to PAUSE (and PLAY) and plays on (car, 2026-11-03); STOP does stop it, and resume()
@@ -3663,6 +3682,7 @@ Daemon.prototype.replayingNow = function () { return !!this.replaying && this.re
 Daemon.prototype.replayFile = async function (why, me) {
     const gen = me.gen, gone = () => gen !== this.gen || this.replaying !== me;
     this.sawPlay = false; // the new file's own STOP/PLAY is not a stop mid-file
+    this.pictureHeld = false;
     this.ytdecSeek(this.stoppedAt);
     this.toYtdec('resume');
     try {
@@ -3746,7 +3766,7 @@ Daemon.prototype.setFill = function (on) {
     c.fill = on;
     if (!this.child) return; // the next ytdec takes it
     this.killYtdec();
-    this.spawnYtdec(this.paused || this.headWait ? this.elapsed : this.elapsed + (Date.now() - this.lastTickAt));
+    this.spawnYtdec(this.paused || this.headWait ? this.elapsed : this.clockNow());
 };
 // Video quality while playing: the same video fetched again at that height, from where it is (under 10 s too), paused
 // if it was. A restart already under way carries its place and mode over; the last quality asked wins.
@@ -3811,6 +3831,11 @@ Daemon.prototype.onTime = function (v) {
     }
     this.savePos(false);
     if (this.cur.track && Date.now() - this.cur.track.at > 60000) this.ping(this.cur, true);
+    if (this.pictureHeld) {
+        this.pictureHeld = false;
+        this.lastProgress = Date.now(); this.played = 0;
+        this.toYtdec('resume');
+    }
     this.toYtdec('clock ' + v.elapsed + ' ' + monoMs());
     this.feedPos(v.elapsed, false);
     this.catchUp(v.elapsed);
@@ -3848,6 +3873,7 @@ Daemon.prototype.onPlayerState = function (v) {
         this.stoppedAt = this.elapsed;
         this.heldAt = null;   // stopped by itself: no STOP of ours to repeat
         this.paused = true;
+        this.pictureHeld = false;
         this.toYtdec('pause');
         this.setState('paused');
     }
@@ -3982,7 +4008,7 @@ Daemon.prototype.spawnYtdec = function (seekMs) {
     this.ytdecKnew = this.fetchedMs;   // its index at the start: the video fetched so far
     this.videoBehind = seekMs !== null && seekMs + 1000 >= this.fetchedMs;
     if (seekMs !== null) this.toYtdec('seek ' + seekMs);
-    if (this.paused || this.headWait) this.toYtdec('pause');
+    if (this.paused || this.headWait || this.pictureHeld) this.toYtdec('pause');
     if (!this.videoOn) this.toYtdec('video 0');
     this.log('ytdec ' + args.join(' ') + (seekMs !== null ? ' (restart at ' + seekMs + ')' : ''));
 };
@@ -3996,6 +4022,22 @@ Daemon.prototype.ytdecSeek = function (ms) {
     if (ms + 1000 < this.fetchedMs) { this.killYtdec(); this.spawnYtdec(ms); return; }
     this.videoBehind = true;
     this.toYtdec('seek ' + ms);
+};
+// where the player is now: on from its last time, or there when it stopped sending them (the car holds our sound)
+Daemon.prototype.clockNow = function () {
+    const gap = Date.now() - this.lastTickAt;
+    return gap > this.opts.tickGapMaxMs ? this.elapsed : this.elapsed + gap;
+};
+// ytdec's clock runs on by itself between ours: with the sound held by the car the picture went on without it, and
+// `video 1` sought ahead of it, then no frame was due until the sound caught up (RG5PU8, C82BLP: a frozen picture, the
+// watchdog's restart). So ytdec waits at the player's last time; the next one lets it go (onTime)
+Daemon.prototype.holdPicture = function () {
+    if (this.pictureHeld || !this.child || !this.ticking || !this.elapsed || this.state !== 'playing' || this.paused || this.restart || this.headWait ||
+        this.switching || this.recovering || this.replayingNow() || Date.now() - this.lastTickAt <= this.opts.tickGapMaxMs) return;
+    this.pictureHeld = true;
+    this.log('audio: no time from the player since ' + this.elapsed + ', the picture waits there');
+    this.toYtdec('clock ' + this.elapsed + ' ' + monoMs());
+    this.toYtdec('pause');
 };
 Daemon.prototype.toYtdec = function (line) {
     if (!this.child) return;

@@ -470,6 +470,32 @@ async function main() {
         await c.waitFor((x) => x.ev === 'state' && x.state === 'idle');
     });
 
+    // RG5PU8, C82BLP 2026-12-18: the car held the sound, ytdec's own clock ran on, and the picture came back that far ahead
+    await t('no time from the player (the car holds the sound): the picture waits at its last one, goes on at the next', async () => {
+        const gap = d.opts.tickGapMaxMs;
+        const ins = () => ytdecLines().map((l) => l.split(' ').slice(1).join(' ')).filter((l) => /^in (pause|resume|clock|video|seek)/.test(l)).map((l) => l.replace(/^(in clock \d+) .*/, '$1'));
+        fs.writeFileSync(ytlog, ''); setMode('ok');
+        d.opts.tickGapMaxMs = 300;
+        try {
+            await playing();
+            tick(20000);
+            await waitUntil(() => ins().indexOf('in pause') >= 0);
+            c.send({ cmd: 'video', on: false });
+            await sleep(1200);   // the timer again: held once
+            c.send({ cmd: 'video', on: true });
+            await waitUntil(() => ins().indexOf('in video 1') >= 0);
+            assert.strictEqual(d.clockNow(), 20000);
+            c.send({ cmd: 'fill', on: !d.cur.fill });   // a new ytdec meanwhile: there, and waiting too
+            await waitUntil(() => ytdecLines().filter((l) => / argv /.test(l)).length === 2 && ins().filter((l) => l === 'in pause').length === 2);
+            tick(20100);
+            await waitUntil(() => ins().indexOf('in clock 20100') >= 0);
+            assert.deepStrictEqual(ins(), ['in clock 20000', 'in clock 20000', 'in pause', 'in video 0', 'in video 1', 'in seek 20000', 'in pause', 'in resume', 'in clock 20100']);
+            assert.strictEqual(d.pictureHeld, false);
+        } finally { d.opts.tickGapMaxMs = gap; }
+        c.send({ cmd: 'stop' });
+        await c.waitFor((x) => x.ev === 'state' && x.state === 'idle');
+    });
+
     await t('no decoded frames for the watchdog period of audio played -> child restarted', async () => {
         fs.writeFileSync(ytlog, ''); setMode('stall');
         await playing();
@@ -1240,6 +1266,33 @@ async function main() {
         d.opts.spare = false;
         d.keepWarm();
         assert.strictEqual(d.spare, null, 'spare off: killed');
+    });
+
+    await t('YouTube refuses the connection as a bot: said in the log, no prefetch for botHoldMs; a play that works ends it', async () => {
+        const BOT = "YouTube is blocking this connection as a bot: try another network, such as the phone's hotspot";
+        const n = logs.length;
+        d.opts.spare = true;
+        d.botUntil = 0;
+        try {
+            fs.writeFileSync(ctl + '.extracterr', BOT);
+            d.prefetch('BotBotBot01');
+            assert.ok(d.extracting);
+            await waitUntil(() => !d.extracting && d.botUntil > Date.now());
+            assert.ok(logs.slice(n).indexOf('prefetch BotBotBot01: ' + BOT) >= 0, logs.slice(n).join('|'));
+            d.prefetch('BotBotBot02');
+            assert.strictEqual(d.extracting, null, 'not asked');
+            fs.unlinkSync(ctl + '.extracterr');
+            fs.writeFileSync(ctl, '');
+            await fetchPlay('BotBotBot03');                         // what the user plays is still asked for
+            assert.strictEqual(d.botUntil, 0);
+            c.send({ cmd: 'stop' });
+            await c.waitFor((x) => x.ev === 'state' && x.state === 'idle');
+            fs.writeFileSync(ctl, 'err:' + BOT);
+            c.clear();
+            c.send({ cmd: 'play', id: 'BotBotBot04', rect: '1280x720' });
+            await c.waitFor((x) => x.ev === 'error' && x.msg.indexOf(BOT) >= 0);
+            assert.ok(d.botUntil > Date.now(), 'a refused play too');
+        } finally { d.opts.spare = false; d.keepWarm(); d.botUntil = 0; fs.writeFileSync(ctl, ''); rmrf(ctl + '.extracterr'); }
     });
 
     await t('extras: chapters + SponsorBlock (hashed prefix, cached), a segment skipped once; position kept, resumed', async () => {

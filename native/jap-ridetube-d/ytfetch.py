@@ -1836,8 +1836,8 @@ def extract_once(yt_dlp, a, url):
             if usable(info, a.avc1):
                 info['rt_captions'] = _caption_tracks.pop(info.get('id'), [])
                 return info
-        except Exception:  # noqa: BLE001 - fall back to the default clients
-            pass
+        except Exception as e:  # noqa: BLE001 - fall back to the default clients
+            print(f'lookup {",".join(PLAYER_CLIENTS)}: {bot_check(e) or type(e).__name__}', file=sys.stderr, flush=True)
     info = yt_dlp.YoutubeDL(ydl_params(a, None)).extract_info(url, download=False, process=False)
     # in info, so it travels with --info and stream-info.json (fetch then never runs the extractor)
     info['rt_captions'] = _caption_tracks.pop(info.get('id'), [])

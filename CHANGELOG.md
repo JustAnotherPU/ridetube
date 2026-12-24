@@ -1,5 +1,10 @@
 # Changelog
 
+## Next release (service)
+
+- The picture no longer runs ahead of the sound when the car holds the sound for a while. It waits at the same place and goes on with the sound. Before, it could come back up to a minute and a half ahead, freeze, then restart after about 10 seconds. Seen in log reports RG5PU8 and C82BLP.
+- When YouTube refuses the connection as a bot, the service stops looking videos up ahead of time for 10 minutes, or until a video plays. The log now shows those refused lookups, and why the first lookup of a video failed. This does not lift the block.
+
 ## App 0.7.4 and service 0.5.15
 
 A Subtitles button in the player.
