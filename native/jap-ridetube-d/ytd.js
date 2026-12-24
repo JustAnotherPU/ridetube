@@ -143,6 +143,7 @@ const isMembers = (t) => /BADGE_STYLE_TYPE_MEMBERS|"Members (only|first)"/i.test
 const LIVE_VALUES = ['LIVE', 'UPCOMING', 'THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE', 'BADGE_STYLE_TYPE_LIVE_NOW'];
 const isLive = (marks, duration) => duration === null && marks.some((x) => LIVE_VALUES.indexOf(x) >= 0);
 // \bage\b: "confirm your age", "age-restricted"; never yt-dlp's "Unable to download API page / webpage" (the network)
+const BOT_RE = /blocking this connection/;   // ytfetch.py BOT_MSG
 const PERMANENT_RE = /unavailable|private|removed|terminated|copyright|members|\bage\b|not available in your country|can't be played|can't play|head unit clock|blocking this connection/i;   // the last: ytfetch.py BOT_MSG, no retry nor yt-dlp update
 // a fetch that failed for the network (the car offline), not for the video
 const NET_RE = /internet uid|name resolution|resolve|getaddrinfo|EAI_AGAIN|ENOTFOUND|ENETUNREACH|EHOSTUNREACH|ECONNREFUSED|ECONNRESET|ETIMEDOUT|timed out|unreachable|No route to host|Connection refused|urlopen error|offline/i;
@@ -1809,10 +1810,11 @@ Daemon.prototype.infoFile = function (id) { return path.join(this.opts.cacheDir,
 Daemon.prototype.freshInfo = function (id) {
     try { return Date.now() - fs.statSync(this.infoFile(id)).mtime.getTime() < this.opts.infoMaxMs; } catch (e) { return false; }
 };
-// YouTube refused this connection as a bot (ytfetch.py BOT_MSG): only what the user plays is asked for a while
+// YouTube refused this connection as a bot (ytfetch.py BOT_MSG): only what the user plays is asked for a while, no
+// lookup ahead and no download (each queued one would be refused in turn)
 Daemon.prototype.botRefused = function (msg) {
-    if (!/blocking this connection/.test(msg)) return;
-    if (Date.now() >= this.botUntil) this.log('prefetch: off for ' + this.opts.botHoldMs / 60000 + ' min, YouTube refuses this connection');
+    if (!BOT_RE.test(msg)) return;
+    if (Date.now() >= this.botUntil) this.log('prefetch and downloads: off for ' + this.opts.botHoldMs / 60000 + ' min, YouTube refuses this connection');
     this.botUntil = Date.now() + this.opts.botHoldMs;
 };
 Daemon.prototype.prefetch = function (id) {
@@ -2790,7 +2792,7 @@ Daemon.prototype.pumpDownload = function () {
     // (dlStopping: its close handler pumps once the fetcher is gone, never an rm -rf under it)
     // offline (no lease) none starts: every one would fail for the network; after a network failure, a minute's wait
     const lease = readJson(this.opts.leaseFile);
-    if (!lease || Date.now() < (this.dlNetAt || 0)) return undefined;
+    if (!lease || Date.now() < Math.max(this.dlNetAt || 0, this.botUntil)) return undefined;
     const wifi = /^wlan/.test(String(lease.interface));   // the auto ones on Wi-Fi only, as autoTick picks them
     const fails = this.dlFails || (this.dlFails = {}), cache = this.opts.cacheDir;
     const next = this.saved().reverse().find((m) => !m.failed && (wifi || !m.auto) && (fails[m.id] || 0) < this.opts.dlTries && !isReady(path.join(cache, m.id)));
@@ -2842,6 +2844,7 @@ Daemon.prototype.pumpDownload = function () {
         if (this.dl === d) this.dl = null;
         const saved = this.isSaved(id), m = this.savedMeta(id) || {};
         if (isReady(dir)) {
+            this.botUntil = 0;
             this.log('download ' + id + ': done');
             const f = readMeta(dir, id);
             if (saved) { try { this.writeSaved(id, Object.assign(m, { title: f.title !== id ? f.title : m.title, channel: f.channel || m.channel, duration_s: f.duration_s || m.duration_s })); } catch (e) { this.log('download ' + id + ': ' + e.message); } }
@@ -2849,6 +2852,9 @@ Daemon.prototype.pumpDownload = function () {
         } else if (!d.stopped && saved && NET_RE.test(err || '')) {   // the network, not the video: not counted
             this.dlNetAt = Date.now() + this.opts.dlNetWaitMs;
             this.log('download ' + id + ': ' + err + ' - the network, again in ' + Math.round(this.opts.dlNetWaitMs / 1000) + ' s');
+        } else if (!d.stopped && saved && BOT_RE.test(err || '')) {   // the connection, not the video: not counted, kept in the queue
+            this.log('download ' + id + ': ' + err + ' - waiting');
+            this.botRefused(err);
         } else if (!d.stopped && saved) {
             fails[id] = (fails[id] || 0) + 1;
             const why = err || (sig ? 'killed ' + sig : 'exit ' + code), last = PERMANENT_RE.test(why) || fails[id] >= this.opts.dlTries;
@@ -3537,8 +3543,8 @@ Daemon.prototype.failPlayback = async function (msg) {
     await Promise.all([this.audio.release(), this.stopFetch()]);
     if (g !== this.gen) return;   // a new video (or a stop) came in meanwhile: the error was the old one's
     this.setState('error');
-    // offline: no uplink lease, or the network's own words (the app then points to the downloads)
-    const offline = !fs.existsSync(this.opts.leaseFile) || NET_RE.test(msg);
+    // offline: no uplink lease, the network's own words, or YouTube refusing the connection (the app then points to the downloads)
+    const offline = !fs.existsSync(this.opts.leaseFile) || NET_RE.test(msg) || BOT_RE.test(msg);
     this.emit(Object.assign({ ev: 'error', msg: msg }, offline ? { offline: true } : {}));
     this.pumpDownload();
 };

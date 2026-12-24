@@ -1290,7 +1290,7 @@ async function main() {
             fs.writeFileSync(ctl, 'err:' + BOT);
             c.clear();
             c.send({ cmd: 'play', id: 'BotBotBot04', rect: '1280x720' });
-            await c.waitFor((x) => x.ev === 'error' && x.msg.indexOf(BOT) >= 0);
+            assert.strictEqual((await c.waitFor((x) => x.ev === 'error' && x.msg.indexOf(BOT) >= 0)).offline, true, 'the app points to the downloads');
             assert.ok(d.botUntil > Date.now(), 'a refused play too');
         } finally { d.opts.spare = false; d.keepWarm(); d.botUntil = 0; fs.writeFileSync(ctl, ''); rmrf(ctl + '.extracterr'); }
     });
@@ -5445,6 +5445,24 @@ async function main() {
             assert.strictEqual(has(/^download NETVIDEO001: .*HTTP Error 429: Too Many Requests \(1\/3\)$/), 1, 'counted, tried 3 times: not given up as an age check');
             send({ cmd: 'remove', id: 'NETVIDEO001' });
             await lib((x) => !x.some((y) => y.id === 'NETVIDEO001'));
+        });
+
+        await t('downloads: YouTube refusing the connection: not counted, kept, the queue waits (no next one asked); then both come', async () => {
+            const BOT = "YouTube is blocking this connection as a bot: try another network, such as the phone's hotspot";
+            try {
+                fs.writeFileSync(dctl, 'err:' + BOT);
+                send({ cmd: 'download', id: 'BOTVIDEO001' });
+                send({ cmd: 'download', id: 'BOTVIDEO002' });
+                await waitUntil(() => has(/^download BOTVIDEO001: YouTube is blocking .* - waiting$/) === 1);
+                await sleep(400);
+                assert.strictEqual(has(/^download BOTVIDEO00[12]: started$/), 1, 'one refusal, not one per video');
+                assert.ok(!item('BOTVIDEO001').error && !marker('BOTVIDEO001').failed && !(dd.dlFails || {}).BOTVIDEO001, 'not given up');
+                fs.writeFileSync(dctl, 'done');
+                dd.botUntil = 0;
+                await ready('BOTVIDEO001');
+                await ready('BOTVIDEO002');
+            } finally { dd.botUntil = 0; fs.writeFileSync(dctl, 'done'); }
+            for (const id of ['BOTVIDEO001', 'BOTVIDEO002']) { send({ cmd: 'remove', id: id }); await lib((x) => !x.some((y) => y.id === id)); }
         });
 
         await t('downloads: after a reboot a cut one (.part files) is fetched again from scratch; done ones stay ready', async () => {
