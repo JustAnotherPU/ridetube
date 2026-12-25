@@ -1438,6 +1438,9 @@ function Daemon(o) {
     this.lastTickAt = 0;
     this.pictureHeld = false; // no player time for tickGapMaxMs: ytdec paused at the clock until the next one (holdPicture)
     this.botUntil = 0;     // no prefetch before then (botHoldMs)
+    this.netSeen = undefined;   // the connection at the last look (netTick)
+    this.botNet = null;         // the connection YouTube refused last
+    this.botBackAt = 0;         // that same one gone and back: not asked again before then
     this.thumbQ = [Promise.resolve(), Promise.resolve(), Promise.resolve()];
     this.thumbN = 0;
     this.timers = [];
@@ -1814,8 +1817,35 @@ Daemon.prototype.freshInfo = function (id) {
 // lookup ahead and no download (each queued one would be refused in turn)
 Daemon.prototype.botRefused = function (msg) {
     if (!BOT_RE.test(msg)) return;
-    if (Date.now() >= this.botUntil) this.log('prefetch and downloads: off for ' + this.opts.botHoldMs / 60000 + ' min, YouTube refuses this connection');
+    if (Date.now() >= this.botUntil) this.log('prefetch and downloads: off for ' + this.opts.botHoldMs / 60000 + ' min, YouTube refuses this connection (' + this.netKind() + ')');
     this.botUntil = Date.now() + this.opts.botHoldMs;
+    this.netSeen = this.botNet = this.netId();   // (netSeen: the next look compares with the refused one) shortcut: a refusal landing after the car changed connection holds the new one too, until a video plays
+};
+// the kind of connection, for the log: never an address
+Daemon.prototype.netKind = function () {
+    const l = readJson(this.opts.leaseFile), s = this.proxySetting();
+    return (!l ? 'no uplink' : !/^wlan/.test(String(l.interface)) ? 'not Wi-Fi' : /^172\.20\.10\./.test(String(l.ip)) ? 'an iPhone hotspot' : 'Wi-Fi') + (s ? ', the Store\'s proxy' : '');
+};
+// The refusal is the connection's: on another one (the lease's interface, address or router, a lease gone and back, the
+// proxy setting; a renewal is none) the hold ends, the downloads go on and the app is told (it plays a refused video again).
+// Gone and back with the same address may be another phone (every iPhone gives the same ones) or a weak link: once per botHoldMs.
+// shortcut: a lease gone and back between two looks (tickMs) with the same address is not seen; Try again still works.
+Daemon.prototype.netId = function () {
+    const l = readJson(this.opts.leaseFile);
+    this.proxySetting();   // (proxyKey as the Store has it now)
+    return l ? JSON.stringify([l.interface, l.ip, l.router, this.proxyKey]) : '';
+};
+Daemon.prototype.netTick = function () {
+    const id = this.netId(), was = this.netSeen;
+    this.netSeen = id;
+    if (was === undefined || !id || id === was || Date.now() >= this.botUntil) return;
+    if (id === this.botNet) {
+        if (Date.now() < this.botBackAt) return;
+        this.botBackAt = Date.now() + this.opts.botHoldMs;
+    }
+    this.botUntil = 0;
+    this.log('network: another connection (' + this.netKind() + '), YouTube is asked again');
+    this.emit({ ev: 'net_changed' });   // (the app's play first; downloadTick starts the downloads)
 };
 Daemon.prototype.prefetch = function (id) {
     if (!ID_RE.test(String(id)) || !this.opts.spare) return undefined;
@@ -1925,6 +1955,7 @@ Daemon.prototype.start = async function () {
     this.ytdlpNext = Date.now() + this.opts.ytdlpFirstMs;
     this.timers.push(setInterval(() => this.guard(() => this.ytdlpTick()), this.opts.tickMs));
     this.timers.push(setInterval(() => this.guard(() => this.downloadTick()), this.opts.tickMs));
+    this.timers.push(setInterval(() => this.guard(() => this.netTick()), this.opts.tickMs));
     this.keepWarm();
     this.prune();
     // The SOME/IP services may come up after us at boot: retry until the leftover check ran (logged when the reason changes)
@@ -4024,6 +4055,7 @@ Daemon.prototype.spawnYtdec = function (seekMs) {
 // there, which reads all of it; past the video fetched: the seek now, a new ytdec at the clock once it is (checkBuffering)
 Daemon.prototype.ytdecSeek = function (ms) {
     if (!this.child) return;
+    this.eof = false;   // (ytdec's own goes at a seek too)
     if (ms + 1000 < this.ytdecKnew) { this.toYtdec('seek ' + ms); return; }
     if (ms + 1000 < this.fetchedMs) { this.killYtdec(); this.spawnYtdec(ms); return; }
     this.videoBehind = true;
@@ -4039,7 +4071,7 @@ Daemon.prototype.clockNow = function () {
 // watchdog's restart). So ytdec waits at the player's last time; the next one lets it go (onTime)
 Daemon.prototype.holdPicture = function () {
     if (this.pictureHeld || !this.child || !this.ticking || !this.elapsed || this.state !== 'playing' || this.paused || this.restart || this.headWait ||
-        this.switching || this.recovering || this.replayingNow() || Date.now() - this.lastTickAt <= this.opts.tickGapMaxMs) return;
+        this.switching || this.recovering || this.eof || (this.settle && Date.now() < this.settle.until) || this.replayingNow() || Date.now() - this.lastTickAt <= this.opts.tickGapMaxMs) return;
     this.pictureHeld = true;
     this.log('audio: no time from the player since ' + this.elapsed + ', the picture waits there');
     this.toYtdec('clock ' + this.elapsed + ' ' + monoMs());

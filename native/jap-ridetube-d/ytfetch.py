@@ -112,7 +112,7 @@ def clock_wrong(e):
     return "Wrong head unit clock (" + time.strftime('%Y-%m-%d', time.gmtime()) + "): set the car's date and time"
 
 
-BOT_MSG = "YouTube is blocking this connection as a bot: try another network, such as the phone's hotspot"
+BOT_MSG = "YouTube is blocking this connection as a bot: try another network (Wi-Fi or another phone)"
 
 
 def bot_check(e):
