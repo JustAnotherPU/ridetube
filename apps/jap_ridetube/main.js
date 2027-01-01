@@ -73,7 +73,7 @@ const { setImage } = require('./kit/record');
 const { HMI } = require('./kit/display');
 const Parked = require('./kit/parked');
 const { Touchpad, TouchMode, MODE: PAD_MODE } = require('./kit/touchpad');
-const { Ctl, Model, clock, SOCKET, FEEDS, SHELF_MAX, followStoreProxy, driveLock } = require('./yt');
+const { Ctl, Model, clock, SOCKET, FEEDS, SHELF_MAX, followStoreProxy } = require('./yt');
 const { spell } = require('./speller');
 
 const W = 1600, H = 520;
@@ -135,10 +135,11 @@ mgu.run({
             (settings.get('language') || 'auto') === 'auto'));
         let helloSent = JSON.stringify(hello());
         const parked = Parked.watch(ctx, log, { strict: true });
-        const lock = driveLock(settings);   // Video while driving counts only once switched on while parked (yt.js)
-        // the disclaimer (risk page): switched on, the setting counts only once I agree is pressed; already on at start = agreed before
+        // the disclaimer (risk page): switched on, the setting counts only once I agree is pressed; already on at start = agreed
+        // before, unless the app stopped with the question open (video_driving_agreed false): off then, as Cancel
+        if (settings.get('video_driving') === true && settings.get('video_driving_agreed') === false) settings.set('video_driving', false);
         let riskAgreed = settings.get('video_driving') === true, riskAsk = false, riskFrom = 'home';
-        const noVideo = () => lock(settings.get('video_driving') === true && riskAgreed, parked.moving());
+        const noVideo = () => parked.moving() && !(settings.get('video_driving') === true && riskAgreed);
 
         /* ---------- the daemon ---------- */
         const ctl = new Ctl(process.env.MGU_YT_SOCKET || SOCKET, log);
@@ -1453,7 +1454,7 @@ mgu.run({
                 cv.text(whole(label), x, y + 49, 30, key === focusKey ? '#0f0f0f' : '#ffffff', { literal: true, font: 'bold', align: 'center' });
                 cv.target(x - w / 2, y, w, h, () => { fn(); dirty = true; }, key, 38);
             };
-            btn(MID - 180, 'I agree', 'risk:ok', () => { riskAgreed = true; riskAsk = false; log.info('video while driving: agreed'); goBack(riskFrom); }, true);
+            btn(MID - 180, 'I agree', 'risk:ok', () => { riskAgreed = true; riskAsk = false; settings.set('video_driving_agreed', true); log.info('video while driving: agreed'); goBack(riskFrom); }, true);
             btn(MID + 180, 'Cancel', 'risk:cancel', () => goBack(riskFrom));
             return undefined;
         }
@@ -2171,7 +2172,7 @@ mgu.run({
             if (key === 'language') relang();
             if (key !== 'video_driving') return;
             if (settings.get('video_driving') !== true) { riskAgreed = false; if (mode === 'risk' && riskAsk) { riskAsk = false; goBack(riskFrom); } }
-            else if (!riskAgreed && mode !== 'risk') { riskFrom = mode; show('risk'); }
+            else if (!riskAgreed && mode !== 'risk') { settings.set('video_driving_agreed', false); riskFrom = mode; show('risk'); }
         });
         if (ctx.hmiLanguage) ctx.hmiLanguage(() => relang());   // the country follows the car in every mode
         log.info('ridetube app started');
